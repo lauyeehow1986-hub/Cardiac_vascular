@@ -18,6 +18,7 @@ Root causes, found by loading the models and measuring them rather than by eye:
 | Before | **2,593 / 3,119 (83.1 %)** |
 | After (NIH models loaded) | **0 / 4,610 (0.0 %)** |
 | After (offline procedural fallback) | **0 / 3,419 (0.0 %)** |
+| Female body (NIH models / offline) | **0 / 4,657** / **0 / 3,419** |
 
 ## 2. What changed
 
@@ -89,11 +90,12 @@ Every interactive mesh was enumerated in the browser and its colour checked agai
 | P1 | Done: self-hosted GLBs in `models/` with meshopt compression (19.2 → 2.0 MB), fallback to the HRA originals, loading progress bar | ✔ |
 | P1 | Done: CI anatomy check (`.github/workflows/anatomy-check.yml`): containment online and offline, coronary picking, page errors | ✔ |
 | P1 | Done: coronary dominance toggle (right / co / left), SCCT segment labels, CABG ×3 and PCI overlays | ✔ |
-| P2 | Replace procedural iliac/limb tubes with TotalSegmentator- or VMR-derived lumen meshes | M |
-| P2 | Upgrade to three.js ES modules + OrbitControls + three-mesh-bvh; replace the Tailwind Play CDN with built CSS | M |
-| P2 | Female model (VH_F) toggle; abdominal HRA vasculature layer | S |
-| P3 | Split `index.html` into modules (data / scene / UI); keyboard navigation + ARIA | M |
-| P3 | Visible clinical disclaimer and "content last reviewed" date | S |
+| P2 | Done: three.js r170 ES modules + three-mesh-bvh picking; prebuilt Tailwind CSS (Play CDN removed) | ✔ |
+| P2 | Done: female (VH_F) reference body: her own NIH models and coronary tree, with the male-authored vessel network warped onto her (thin-plate spline, `js/warp-female.js`) | ✔ |
+| P3 | Done: split into `css/`, `js/data.js`, `js/anatomy-paths.js`, `js/app.js`; keyboard navigation, live announcements, ARIA state, focus styles, reduced motion | ✔ |
+| P3 | Done: clinical disclaimer dialog + persistent footer with content-reviewed date | ✔ |
+| P2 | **Blocked:** CT-derived limb/iliac lumen meshes (see §7) | — |
+| P3 | Optional: replace the custom orbit controller with `OrbitControls` (current controller works and is keyboard-accessible) | S |
 
 ## 5. Coronary toolkit notes
 * **Branch centrelines.** These come from the real HRA meshes (`tools/coronary-paths.mjs`). Points are ordered by distance along the mesh surface from each branch's parent vessel, which keeps curved branches such as the C-shaped RCA in order.
@@ -103,7 +105,20 @@ Every interactive mesh was enumerated in the browser and its colour checked agai
 * **CABG ×3.** In-situ LIMA to the mid LAD (arterial conduit, rose); aorto-coronary saphenous vein grafts to OM1 and to the PDA (vein conduits, drawn in the venous indigo).
 * **PCI.** Drug-eluting stent across the proximal–mid LAD (segments 6–7), with the culprit lesion marked.
 
-## 6. Reproducing the measurements
+## 6. Female reference body
+* **Switching.** The **Body** button in the header switches between the NIH Visible Human Male and Female. The choice goes in the URL (`?sex=female`) and is remembered by the browser.
+* **What is native to her model.** The female skin, heart, lungs and cardiac vasculature are her own NIH models, placed in her native frame. Her coronary tree, segment labels and the CABG/PCI targets use centrelines extracted from her meshes (`CORONARY_PATHS_F`).
+* **What is warped.** Everything authored on the male body (aorta zones, branches, limb vessels, veins, skeleton, overlays) goes through a thin-plate-spline warp from the male frame to hers, fitted by `tools/fit-warp.mjs`. It uses 511 landmarks: 78 matched skin cross-sections at equal fractions of stature, 16 same-named HRA vessel centrelines, and 9 heart chambers and valves. Mean residual on the landmarks is under 0.3 mm.
+* **Validation.** CI runs the containment test on her body too. With the NIH models, 0 of 4,657 vessel points are outside her skin; offline, 0 of 3,419. Coronary picking is 9/9.
+* **Dominance.** The HRA labels her PDA and posterolateral branch as circumflex branches, i.e. left-dominant naming. In the mesh, the PDA is not visibly continuous with the circumflex, so the app says "per HRA label". The dominance variants are drawn only on the male model.
+
+## 7. CT-derived limb and iliac vessels: blocked
+* **TotalSegmentator.** It segments the iliac arteries but has no femoral, popliteal or tibial classes.
+* **Registration.** Any segmentation would also need a whole-body CT and registration into the VH frame, for example with the same thin-plate-spline method used for the female body.
+* **Other datasets.** The Vascular Model Repository (non-commercial licence) and BodyParts3D (share-alike licence) have peripheral arteries but come from different bodies, and they carry licence conditions.
+* **Path forward.** Pick a dataset whose licence suits you. Then extract centrelines and radii and warp them into the VH frame. Finally, gate the result with the existing containment test.
+
+## 8. Reproducing the measurements
 
 ```bash
 cd tools

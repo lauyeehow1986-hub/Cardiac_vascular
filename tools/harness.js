@@ -8,7 +8,7 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
 (async () => {
   let html = fs.readFileSync(htmlPath, 'utf8');
   if (opt('hook')) html = html.replace(/\n    animate\(\);\n  \}\)\(\);/, "\n    animate();\n    window.__cv={THREE,scene,camera,rootGroup,realBodyGroup,fallbackBodyGroup,interactiveMeshes,structureMeshes,flowTracks,camState,CAMERA_PRESETS,flyToPreset,get loaded(){return loadedRealCount;}};\n  })();");
-  const tw = fs.readFileSync(path.join(__dirname, 'tw.css'), 'utf8');
+  const tw = fs.readFileSync(path.join(__dirname, '..', 'css', 'tailwind.css'), 'utf8');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const logs = [];
@@ -23,6 +23,8 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       if (opt('no-local') || (u.endsWith('.glb') && opt('offline')) || !fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
       return route.fulfill({ path: f, contentType: f.endsWith('.glb') ? 'model/gltf-binary' : undefined });
     }
+    const npm = u.match(/^https:\/\/cdn\.jsdelivr\.net\/npm\/((?:@[^/]+\/)?[^@/]+)@[^/]+\/(.*)$/); // pinned CDN -> local node_modules
+    if (npm) { const f = path.join(__dirname, 'node_modules', npm[1], npm[2]); if (fs.existsSync(f)) return route.fulfill({ path: f, contentType: 'application/javascript' }); }
     if (u.includes('meshopt_decoder.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/libs/meshopt_decoder.js'), contentType: 'application/javascript' });
     if (u.includes('cdn.tailwindcss.com')) return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind={};document.head.insertAdjacentHTML("beforeend",' + JSON.stringify('<style>' + tw + '</style>') + ');' });
     if (u.includes('three.min.js') || /three@[\d.]+\/build\/three\.min\.js/.test(u)) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/build/three.min.js'), contentType: 'application/javascript' });
@@ -33,13 +35,18 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     return route.continue();
   });
   const results = {};
-  await page.goto('http://app.local/index.html' + (opt('hook') ? '' : '?debug'));
+  await page.goto('http://app.local/index.html' + (opt('query') ? '?' + opt('query').slice(8) : (opt('hook') ? '' : '?debug')));
   if (opt('wait-models')) { // wait until every GLB has loaded (or fallen back), then let frames settle
     await page.waitForFunction(() => window.__cv && window.__cv.loaded >= window.__cv.total, null, { timeout: 120000 });
     await page.waitForTimeout(2000);
   } else await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
   const shots = (opt('shots') || '--shots=full').replace('--shots=', '').split(',');
   for (const s of shots) {
+    if (s.startsWith('key=')) { // keyboard on the focused 3D canvas, e.g. key=n or key=3
+      await page.focus('#three-canvas'); await page.keyboard.press(s.slice(4)); await page.waitForTimeout(600);
+      await page.evaluate(() => { const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); });
+      await page.waitForTimeout(1000); await page.screenshot({ path: `${outPrefix}-${s.replace(/[^a-z0-9]+/gi, '_')}.png` }); continue;
+    }
     if (s.startsWith('click=')) { // click a UI control (CSS selector), e.g. click=[data-dom="left"]
       await page.click(s.slice(6)); await page.waitForTimeout(800);
       await page.evaluate(() => { const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); });
@@ -83,6 +90,15 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     console.log(JSON.stringify(r, null, 1));
     results.metric = r;
   }
+  if (opt('a11y')) {
+    results.a11y = await page.evaluate(() => ({
+      canvasFocusable: document.getElementById('three-canvas').tabIndex === 0,
+      live: (document.getElementById('sr-live') || {}).textContent || '',
+      pressedButtons: document.querySelectorAll('[aria-pressed]').length,
+      unlabeledButtons: [...document.querySelectorAll('button')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length
+    }));
+    console.log('A11Y ' + JSON.stringify(results.a11y));
+  }
   if (opt('pick')) {
     // Picking check: fire a ray from the camera at each labelled real mesh (e.g. coronaries) and
     // confirm the ray actually hits real geometry (catches quantized-attribute raycast bugs).
@@ -111,6 +127,7 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     if (results.metric && results.metric.tot < 3000) fails.push(`only ${results.metric.tot} vessel points sampled (scene incomplete?)`);
     if (opt('expect-body') && results.metric && results.metric.body !== opt('expect-body').split('=')[1]) fails.push(`body shell was '${results.metric.body}'`);
     if (results.pick && (results.pick.tested === 0 || results.pick.hit < results.pick.tested)) fails.push(`picking missed: ${JSON.stringify(results.pick)}`);
+    if (results.a11y && (!results.a11y.canvasFocusable || !results.a11y.live || results.a11y.pressedButtons < 10 || results.a11y.unlabeledButtons)) fails.push('accessibility: ' + JSON.stringify(results.a11y));
     const pageErrors = logs.filter(l => l.startsWith('PAGEERROR'));
     if (pageErrors.length) fails.push('page errors: ' + pageErrors.join(' | '));
     if (fails.length) { console.error('FAIL:\n  ' + fails.join('\n  ')); process.exit(1); }
