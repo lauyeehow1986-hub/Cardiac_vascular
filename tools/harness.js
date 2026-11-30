@@ -16,7 +16,14 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
   page.on('pageerror', e => logs.push('PAGEERROR: ' + e.message));
   await page.route('**/*', async route => {
     const u = route.request().url();
+    if (u.endsWith('.glb') && opt('log-glb')) console.log('GLB request:', u.replace(/^.*\/(models|VH_Male)/, '$1'));
     if (u.startsWith('http://app.local/index.html')) return route.fulfill({ body: html, contentType: 'text/html' });
+    if (u.startsWith('http://app.local/')) { // other repo files (e.g. models/*.glb) served relative to the page
+      const f = path.join(path.dirname(path.resolve(htmlPath)), decodeURIComponent(new URL(u).pathname));
+      if (opt('no-local') || (u.endsWith('.glb') && opt('offline')) || !fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ path: f, contentType: f.endsWith('.glb') ? 'model/gltf-binary' : undefined });
+    }
+    if (u.includes('meshopt_decoder.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/libs/meshopt_decoder.js'), contentType: 'application/javascript' });
     if (u.includes('cdn.tailwindcss.com')) return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind={};document.head.insertAdjacentHTML("beforeend",' + JSON.stringify('<style>' + tw + '</style>') + ');' });
     if (u.includes('three.min.js') || /three@[\d.]+\/build\/three\.min\.js/.test(u)) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/build/three.min.js'), contentType: 'application/javascript' });
     if (u.includes('GLTFLoader.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/loaders/GLTFLoader.js'), contentType: 'application/javascript' });
@@ -65,6 +72,24 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       return { outPts, body: src === realBodyGroup ? 'real' : 'fallback', tot, out, pct: (100 * out / tot).toFixed(1), per, ms: Math.round(performance.now() - t0) };
     });
     console.log(JSON.stringify(r, null, 1));
+  }
+  if (opt('pick')) {
+    // Picking check: fire a ray from the camera at each labelled real mesh (e.g. coronaries) and
+    // confirm the ray actually hits real geometry (catches quantized-attribute raycast bugs).
+    const r = await page.evaluate(re => {
+      const { THREE, camera, interactiveMeshes } = window.__cv; const rx = new RegExp(re, 'i');
+      camera.updateMatrixWorld(true); const rc = new THREE.Raycaster(); const res = { tested: 0, hit: 0, misses: [] };
+      interactiveMeshes.filter(m => m.userData.label && rx.test(m.userData.label)).forEach(m => {
+        m.updateMatrixWorld(true);
+        const g = m.geometry, idx = g.index, pos = g.attributes.position, t = Math.floor((idx ? idx.count : pos.count) / 6) * 3;
+        const vi = k => (idx ? idx.getX(t + k) : t + k), v = k => new THREE.Vector3().fromBufferAttribute(pos, vi(k));
+        const c = v(0).add(v(1)).add(v(2)).multiplyScalar(1 / 3).applyMatrix4(m.matrixWorld); // a point ON the mesh
+        rc.set(camera.position, c.clone().sub(camera.position).normalize());
+        res.tested++; if (rc.intersectObject(m, false).length) res.hit++; else res.misses.push(m.userData.label);
+      });
+      return res;
+    }, opt('pick').split('=')[1]);
+    console.log('PICK ' + JSON.stringify(r));
   }
   console.log(logs.filter(l => !l.includes('tailwind')).slice(0, 30).join('\n'));
   await browser.close();

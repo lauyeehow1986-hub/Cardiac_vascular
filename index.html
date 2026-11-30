@@ -11,6 +11,7 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/meshopt_decoder.js"></script>
   <script>
     tailwind.config = {
       darkMode: 'class',
@@ -129,6 +130,10 @@
     <section class="flex-1 relative min-w-0 h-full" id="stage-section">
       <div id="canvas-wrap">
         <canvas id="three-canvas"></canvas>
+        <div id="load-bar" class="absolute left-1/2 -translate-x-1/2 top-3 w-64 max-w-[70%] pointer-events-none transition-opacity duration-700" role="progressbar" aria-label="Loading 3D anatomy">
+          <div class="h-1 rounded-full bg-slate-800/80 overflow-hidden"><div id="load-bar-fill" class="h-full w-0 bg-sky-400 transition-all duration-300"></div></div>
+          <div id="load-bar-text" class="mt-1 text-center text-[10px] text-slate-400">Loading NIH Visible Human models…</div>
+        </div>
         <!-- Projected 3D Ishimaru Zone Labels Container -->
         <div id="labels-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
       </div>
@@ -268,12 +273,14 @@
     // 1. REAL NIH HuBMAP VISIBLE HUMAN CT-DERIVED 3D GLB MODELS (CC BY 4.0)
     // =========================================================================
     const HRA_BASE = 'https://raw.githubusercontent.com/hubmapconsortium/ccf-3d-reference-object-library/f1a3a63f110e27ff0736047d52d04dba5d3087f9';
+    // All four live in the same VH_M reference frame (metres) and are placed with one transform.
+    // Each is tried in order: (1) the self-hosted, meshopt-compressed copy in ./models (≈2 MB total,
+    // see models/README.md), then (2) the original HRA file at a pinned commit (≈19 MB total).
     const REAL_CT_GLBS = {
-      // All four live in the same VH_M reference frame (metres) and are placed with one transform.
-      body:  HRA_BASE + '/VH_Male/v1.2/VH_M_Skin.glb',
-      heart: HRA_BASE + '/VH_Male/v1.2/VH_M_Heart.glb',
-      cardiacVasculature: HRA_BASE + '/VH_Male/v1.2/VH_M_Blood_Vasculature_Heart.glb',
-      lungs: HRA_BASE + '/VH_Male/v1.2/VH_M_Lung.glb'
+      body:  ['models/VH_M_Skin.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Skin.glb'],
+      heart: ['models/VH_M_Heart.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Heart.glb'],
+      cardiacVasculature: ['models/VH_M_Blood_Vasculature_Heart.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Blood_Vasculature_Heart.glb'],
+      lungs: ['models/VH_M_Lung.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Lung.glb']
     };
 
     const COLORS = {
@@ -925,6 +932,9 @@
     const canvasWrap = document.getElementById('canvas-wrap');
     const labelsLayer = document.getElementById('labels-layer');
     const ctBadge = document.getElementById('ct-mesh-badge');
+    const loadBar = document.getElementById('load-bar');
+    const loadBarFill = document.getElementById('load-bar-fill');
+    const loadBarText = document.getElementById('load-bar-text');
 
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -1625,7 +1635,29 @@
     }
 
     // Place a VH_M-frame GLB. Children of heartPulseGroup are offset so the beat pivots on the heart centre.
+    // meshopt-compressed GLBs carry normalized integer attributes. three r128's raycaster and Box3
+    // read them without de-normalising, which breaks hover/click picking — convert to Float32 once.
+    function dequantizeVH(obj) {
+      const div = arr => arr instanceof Int8Array ? 127 : arr instanceof Uint8Array ? 255 : arr instanceof Int16Array ? 32767 : arr instanceof Uint16Array ? 65535 : 1;
+      obj.traverse(child => {
+        if (!child.isMesh || !child.geometry) return;
+        const g = child.geometry;
+        Object.keys(g.attributes).forEach(name => {
+          const at = g.attributes[name];
+          if (at.array instanceof Float32Array && !at.isInterleavedBufferAttribute) return;
+          const n = at.count, sz = at.itemSize, out = new Float32Array(n * sz), d = at.normalized ? div(at.array) : 1;
+          for (let i = 0; i < n; i++) for (let k = 0; k < sz; k++) {
+            const v = (k === 0 ? at.getX(i) : k === 1 ? at.getY(i) : k === 2 ? at.getZ(i) : at.getW(i)) / d;
+            out[i * sz + k] = d === 1 ? v : Math.max(v, -1);
+          }
+          g.setAttribute(name, new THREE.BufferAttribute(out, sz));
+        });
+        g.computeBoundingBox(); g.computeBoundingSphere();
+      });
+    }
+
     function placeVH(obj, inHeartGroup = false) {
+      dequantizeVH(obj);
       obj.scale.setScalar(VH_SCALE);
       if (inHeartGroup) obj.position.copy(M(...HEART_CENTER_M)).multiplyScalar(-1);
       else obj.position.set(0, 0, 0);
@@ -1681,11 +1713,39 @@
 
     function loadRealVisibleHumanGLBs() {
       if (typeof THREE.GLTFLoader !== 'function') {
-        ctBadge.textContent = 'Procedural 3D Mode';
+        ctBadge.textContent = 'Procedural 3D Mode'; if (loadBar) loadBar.classList.add('hidden');
         return;
       }
-      const loader = new THREE.GLTFLoader();
-      loader.setCrossOrigin('anonymous');
+      const gltfLoader = new THREE.GLTFLoader();
+      gltfLoader.setCrossOrigin('anonymous');
+      const hasMeshopt = typeof MeshoptDecoder !== 'undefined';
+      if (hasMeshopt) gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+      // Progress across all models (bytes); a URL that fails falls through to the next source.
+      const progress = {};
+      const reportProgress = () => {
+        let got = 0, tot = 0;
+        Object.values(progress).forEach(p => { got += p.loaded; tot += p.total; });
+        if (loadBar) {
+          const pct = tot ? Math.min(100, Math.round(100 * got / tot)) : 0;
+          loadBarFill.style.width = pct + '%';
+          loadBarText.textContent = `Loading NIH Visible Human models… ${(got / 1048576).toFixed(1)} MB`;
+        }
+      };
+      const loader = {
+        load(urls, onLoad, _onProgress, onError) {
+          const list = (Array.isArray(urls) ? urls : [urls]).filter(u => hasMeshopt || !/^models\//.test(u));
+          const key = list[list.length - 1];
+          const attempt = i => {
+            if (i >= list.length) { delete progress[key]; reportProgress(); finishOne(); if (onError) onError(); return; }
+            gltfLoader.load(list[i], gltf => { progress[key] = { loaded: progress[key] ? progress[key].total : 1, total: progress[key] ? progress[key].total : 1 }; reportProgress(); onLoad(gltf); finishOne(); },
+              e => { if (e && e.total) { progress[key] = { loaded: e.loaded, total: e.total }; reportProgress(); } },
+              () => attempt(i + 1));
+          };
+          attempt(0);
+        }
+      };
+      let pending = 4;
+      const finishOne = () => { if (--pending <= 0 && loadBar) loadBar.classList.add('opacity-0'); };
       updateCtBadge();
 
       loader.load(REAL_CT_GLBS.body, (gltf) => {
