@@ -1215,6 +1215,7 @@ const LEGACY_LIGHT = Math.PI;
 
   function selectStructure(id, flyCam = false) {
     if (!ANATOMY_DATA[id]) return;
+    announce(`${ANATOMY_DATA[id].name}. ${ANATOMY_DATA[id].badge}.`);
     appState.selectedId = id;
     appState.activeTab = 'inspector';
     if (flyCam && ANATOMY_DATA[id].camera) flyToPreset(ANATOMY_DATA[id].camera);
@@ -1858,6 +1859,51 @@ const LEGACY_LIGHT = Math.PI;
       });
     }
   }
+
+  // ---- KEYBOARD & SCREEN-READER ACCESS ----
+  const srLive = document.getElementById('sr-live');
+  function announce(msg) { if (srLive) { srLive.textContent = ''; setTimeout(() => { srLive.textContent = msg; }, 30); } }
+  const KEY_PRESETS = ['full', 'heart', 'coronary', 'arch', 'taaa', 'carotid', 'limbs'];
+  const STRUCTURE_ORDER = Object.keys(ANATOMY_DATA);
+  canvas.addEventListener('keydown', (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.shiftKey ? 0.35 : 0.12;
+    let handled = true;
+    switch (e.key) {
+      case 'ArrowLeft': camState.goalTheta -= step; break;
+      case 'ArrowRight': camState.goalTheta += step; break;
+      case 'ArrowUp': camState.goalPhi = Math.max(0.25, camState.goalPhi - step); break;
+      case 'ArrowDown': camState.goalPhi = Math.min(Math.PI - 0.25, camState.goalPhi + step); break;
+      case '+': case '=': camState.goalRadius = Math.max(2.4, camState.goalRadius * 0.85); break;
+      case '-': case '_': camState.goalRadius = Math.min(34, camState.goalRadius / 0.85); break;
+      case 'n': case 'N': case 'p': case 'P': {
+        const dir = (e.key === 'n' || e.key === 'N') ? 1 : -1;
+        const i = STRUCTURE_ORDER.indexOf(appState.selectedId);
+        selectStructure(STRUCTURE_ORDER[(i + dir + STRUCTURE_ORDER.length) % STRUCTURE_ORDER.length], true);
+        break;
+      }
+      case 'Escape': flyToPreset('full'); announce('View reset to full body'); break;
+      case '?': showToast('Keys: arrows rotate · +/− zoom · N/P next/previous structure · 1–7 views · Esc reset'); announce('Arrow keys rotate. Plus and minus zoom. N and P select structures. 1 to 7 change the view. Escape resets.'); break;
+      default:
+        if (/^[1-7]$/.test(e.key)) { const k = KEY_PRESETS[+e.key - 1]; flyToPreset(k); announce(`View: ${document.querySelector(`.cam-btn[data-cam="${k}"]`)?.textContent || k}`); }
+        else handled = false;
+    }
+    if (handled) e.preventDefault();
+  });
+  // Expose toggle/selection state to assistive tech: groups mark their active button with
+  // bg-slate-700 (filters, cameras, pathology, dominance); panel tabs with border-amber-400.
+  function syncAriaState() {
+    document.querySelectorAll('.filter-btn, .cam-btn, .path-btn, .dom-btn').forEach(b => b.setAttribute('aria-pressed', String(b.classList.contains('bg-slate-700'))));
+    document.querySelectorAll('.layer-btn').forEach(b => b.setAttribute('aria-pressed', String(!/OFF$/.test(b.textContent.trim()))));
+    document.querySelectorAll('.panel-tab').forEach(b => b.setAttribute('aria-current', b.classList.contains('border-amber-400') ? 'true' : 'false'));
+  }
+  document.addEventListener('click', () => setTimeout(syncAriaState, 0), true);
+  canvas.addEventListener('keyup', () => setTimeout(syncAriaState, 0));
+  // Reduced motion: start with heartbeat and blood-flow animation off
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    ['tog-pulse', 'tog-flow'].forEach(id => { const b = document.getElementById(id); if (b && !/OFF$/.test(b.textContent.trim())) b.click(); });
+  }
+  syncAriaState();
 
   // Clinical disclaimer: shown once per browser (remembered best-effort; storage may be unavailable)
   const disclaimerDlg = document.getElementById('disclaimer-dialog');

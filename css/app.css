@@ -1,4 +1,8 @@
 /* App-specific styles (layout, glass, scrollbars, themes). Utility classes come from tailwind.css. */
+/* Visible keyboard focus everywhere (pointer clicks don't show it) */
+:focus-visible { outline: 2px solid #38bdf8; outline-offset: 2px; border-radius: 6px; }
+#three-canvas:focus-visible { outline-offset: -3px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; } }
 html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #04070f; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
 #canvas-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #0e192d 0%, #050912 70%, #020409 100%); transition: background 0.35s ease; }
 #canvas-wrap.theme-light { background: radial-gradient(ellipse at 50% 38%, #ffffff 0%, #f1f5f9 65%, #e2e8f0 100%); }

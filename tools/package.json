@@ -5,7 +5,7 @@
   "scripts": {
     "css": "tailwindcss -c tw.config.js -i in.css -o ../css/tailwind.css --minify",
     "test": "npm run check:css && npm run test:online && npm run test:offline",
-    "test:online": "node harness.js ../index.html out/online --metric --pick=artery --assert --expect-body=real --wait-models --shots=full,coronary,limbs,click=#tog-segments,path=cabg+coronary,path=pci+coronary,click=[data-dom=left]",
+    "test:online": "node harness.js ../index.html out/online --metric --pick=artery --a11y --assert --expect-body=real --wait-models --shots=full,coronary,limbs,click=#tog-segments,path=cabg+coronary,path=pci+coronary,click=[data-dom=left],key=3,key=n",
     "test:offline": "node harness.js ../index.html out/offline --offline --metric --assert --expect-body=fallback --wait=6000 --shots=full",
     "check:css": "npm run css && git diff --exit-code -- ../css/tailwind.css"
   },

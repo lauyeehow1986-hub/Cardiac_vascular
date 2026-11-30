@@ -83,7 +83,11 @@
     <!-- LEFT: 3D INTERACTIVE STAGE -->
     <section class="flex-1 relative min-w-0 h-full" id="stage-section">
       <div id="canvas-wrap">
-        <canvas id="three-canvas"></canvas>
+        <canvas id="three-canvas" tabindex="0" role="application" aria-roledescription="3D anatomy viewer"
+          aria-label="3D cardiovascular anatomy. Arrow keys rotate, plus and minus zoom, N and P select the next or previous structure, number keys 1 to 7 jump to camera views, Escape resets the view, question mark lists the keys."
+          aria-describedby="kbd-help"></canvas>
+        <p id="kbd-help" class="sr-only">Selecting a structure updates the inspector panel and is announced. Hover or click with a pointer works the same way.</p>
+        <div id="sr-live" class="sr-only" aria-live="polite" aria-atomic="true"></div>
         <div id="load-bar" class="absolute left-1/2 -translate-x-1/2 top-3 w-64 max-w-[70%] pointer-events-none transition-opacity duration-700" role="progressbar" aria-label="Loading 3D anatomy">
           <div class="h-1 rounded-full bg-slate-800/80 overflow-hidden"><div id="load-bar-fill" class="h-full w-0 bg-sky-400 transition-all duration-300"></div></div>
           <div id="load-bar-text" class="mt-1 text-center text-[10px] text-slate-400">Loading NIH Visible Human models…</div>
@@ -93,7 +97,7 @@
       </div>
 
       <!-- HOVER TOOLTIP -->
-      <div id="hover-tooltip" class="hidden fixed z-40 pointer-events-none px-3 py-2 rounded-xl glass shadow-2xl max-w-xs">
+      <div id="hover-tooltip" aria-hidden="true" class="hidden fixed z-40 pointer-events-none px-3 py-2 rounded-xl glass shadow-2xl max-w-xs">
         <div class="flex items-center gap-2">
           <span id="tt-dot" class="w-2.5 h-2.5 rounded-full shrink-0"></span>
           <span id="tt-title" class="text-xs font-bold text-white"></span>
@@ -244,7 +248,7 @@
         <button type="button" data-tab="triage" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Who to Call?</button>
         <button type="button" data-tab="procedures" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Surgeries</button>
         <button type="button" data-tab="governance" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">CTVS?</button>
-        <button type="button" id="btn-close-mobile" class="md:hidden px-2 py-1 text-slate-400 hover:text-white text-sm font-bold">✕</button>
+        <button type="button" id="btn-close-mobile" aria-label="Close panel" class="md:hidden px-2 py-1 text-slate-400 hover:text-white text-sm font-bold">✕</button>
       </div>
 
       <!-- TAB CONTENT AREA -->

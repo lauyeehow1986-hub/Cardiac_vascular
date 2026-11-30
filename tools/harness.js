@@ -42,6 +42,11 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
   } else await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
   const shots = (opt('shots') || '--shots=full').replace('--shots=', '').split(',');
   for (const s of shots) {
+    if (s.startsWith('key=')) { // keyboard on the focused 3D canvas, e.g. key=n or key=3
+      await page.focus('#three-canvas'); await page.keyboard.press(s.slice(4)); await page.waitForTimeout(600);
+      await page.evaluate(() => { const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); });
+      await page.waitForTimeout(1000); await page.screenshot({ path: `${outPrefix}-${s.replace(/[^a-z0-9]+/gi, '_')}.png` }); continue;
+    }
     if (s.startsWith('click=')) { // click a UI control (CSS selector), e.g. click=[data-dom="left"]
       await page.click(s.slice(6)); await page.waitForTimeout(800);
       await page.evaluate(() => { const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); });
@@ -85,6 +90,15 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     console.log(JSON.stringify(r, null, 1));
     results.metric = r;
   }
+  if (opt('a11y')) {
+    results.a11y = await page.evaluate(() => ({
+      canvasFocusable: document.getElementById('three-canvas').tabIndex === 0,
+      live: (document.getElementById('sr-live') || {}).textContent || '',
+      pressedButtons: document.querySelectorAll('[aria-pressed]').length,
+      unlabeledButtons: [...document.querySelectorAll('button')].filter(b => !(b.textContent.trim() || b.getAttribute('aria-label'))).length
+    }));
+    console.log('A11Y ' + JSON.stringify(results.a11y));
+  }
   if (opt('pick')) {
     // Picking check: fire a ray from the camera at each labelled real mesh (e.g. coronaries) and
     // confirm the ray actually hits real geometry (catches quantized-attribute raycast bugs).
@@ -113,6 +127,7 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     if (results.metric && results.metric.tot < 3000) fails.push(`only ${results.metric.tot} vessel points sampled (scene incomplete?)`);
     if (opt('expect-body') && results.metric && results.metric.body !== opt('expect-body').split('=')[1]) fails.push(`body shell was '${results.metric.body}'`);
     if (results.pick && (results.pick.tested === 0 || results.pick.hit < results.pick.tested)) fails.push(`picking missed: ${JSON.stringify(results.pick)}`);
+    if (results.a11y && (!results.a11y.canvasFocusable || !results.a11y.live || results.a11y.pressedButtons < 10 || results.a11y.unlabeledButtons)) fails.push('accessibility: ' + JSON.stringify(results.a11y));
     const pageErrors = logs.filter(l => l.startsWith('PAGEERROR'));
     if (pageErrors.length) fails.push('page errors: ' + pageErrors.join(' | '));
     if (fails.length) { console.error('FAIL:\n  ' + fails.join('\n  ')); process.exit(1); }
