@@ -23,6 +23,8 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       if (opt('no-local') || (u.endsWith('.glb') && opt('offline')) || !fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
       return route.fulfill({ path: f, contentType: f.endsWith('.glb') ? 'model/gltf-binary' : undefined });
     }
+    const npm = u.match(/^https:\/\/cdn\.jsdelivr\.net\/npm\/((?:@[^/]+\/)?[^@/]+)@[^/]+\/(.*)$/); // pinned CDN -> local node_modules
+    if (npm) { const f = path.join(__dirname, 'node_modules', npm[1], npm[2]); if (fs.existsSync(f)) return route.fulfill({ path: f, contentType: 'application/javascript' }); }
     if (u.includes('meshopt_decoder.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/libs/meshopt_decoder.js'), contentType: 'application/javascript' });
     if (u.includes('cdn.tailwindcss.com')) return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind={};document.head.insertAdjacentHTML("beforeend",' + JSON.stringify('<style>' + tw + '</style>') + ');' });
     if (u.includes('three.min.js') || /three@[\d.]+\/build\/three\.min\.js/.test(u)) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/build/three.min.js'), contentType: 'application/javascript' });
