@@ -1,0 +1,71 @@
+// Usage: node harness.js <html> <outPrefix> [--metric] [--shots=full,heart] [--hook]
+const { chromium } = require('playwright');
+const fs = require('fs'), path = require('path');
+// Optional local copies of the HRA GLBs (falls back to the network if absent)
+const ASSETS = process.env.VH_ASSETS || path.join(__dirname, '.assets');
+const [htmlPath, outPrefix, ...flags] = process.argv.slice(2);
+const opt = k => flags.find(f => f.startsWith('--' + k));
+(async () => {
+  let html = fs.readFileSync(htmlPath, 'utf8');
+  if (opt('hook')) html = html.replace(/\n    animate\(\);\n  \}\)\(\);/, "\n    animate();\n    window.__cv={THREE,scene,camera,rootGroup,realBodyGroup,fallbackBodyGroup,interactiveMeshes,structureMeshes,flowTracks,camState,CAMERA_PRESETS,flyToPreset,get loaded(){return loadedRealCount;}};\n  })();");
+  const tw = fs.readFileSync(path.join(__dirname, 'tw.css'), 'utf8');
+  const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  const logs = [];
+  page.on('console', m => logs.push(m.type() + ': ' + m.text()));
+  page.on('pageerror', e => logs.push('PAGEERROR: ' + e.message));
+  await page.route('**/*', async route => {
+    const u = route.request().url();
+    if (u.startsWith('http://app.local/index.html')) return route.fulfill({ body: html, contentType: 'text/html' });
+    if (u.includes('cdn.tailwindcss.com')) return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind={};document.head.insertAdjacentHTML("beforeend",' + JSON.stringify('<style>' + tw + '</style>') + ');' });
+    if (u.includes('three.min.js') || /three@[\d.]+\/build\/three\.min\.js/.test(u)) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/build/three.min.js'), contentType: 'application/javascript' });
+    if (u.includes('GLTFLoader.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/loaders/GLTFLoader.js'), contentType: 'application/javascript' });
+    if (u.endsWith('.glb') && opt('offline')) return route.abort();
+    if (u.endsWith('.glb')) { const f = path.join(ASSETS, decodeURIComponent(u.split('/').pop())); if (fs.existsSync(f)) return route.fulfill({ path: f, contentType: 'model/gltf-binary', headers: { 'access-control-allow-origin': '*' } }); }
+    if (u.includes('fonts.g')) return route.abort();
+    return route.continue();
+  });
+  await page.goto('http://app.local/index.html' + (opt('hook') ? '' : '?debug'));
+  await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
+  const shots = (opt('shots') || '--shots=full').replace('--shots=', '').split(',');
+  for (const s of shots) {
+    if (s.startsWith('path=')) { await page.evaluate(k => document.querySelector(`.path-btn[data-path="${k.split('+')[0]}"]`).click(), s.slice(5)); await page.waitForTimeout(800);
+      const cam = s.split('+')[1]; if (cam) await page.evaluate(k => { document.querySelector(`.cam-btn[data-cam="${k}"]`).click(); const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); }, cam); await page.waitForTimeout(1500); }
+    else if (s !== 'page') {
+      await page.evaluate(k => { const [key, th] = k.split('@'); const b = document.querySelector(`.cam-btn[data-cam="${key}"]`); if (b) b.click();
+        const c = window.__cv && window.__cv.camState; if (c) { if (th) c.goalTheta = +th; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); } }, s);
+      await page.waitForTimeout(+(opt('settle') || '--settle=1500').split('=')[1]);
+    }
+    await page.screenshot({ path: `${outPrefix}-${s.replace('@','_').replace(/[=+]/g,'_')}.png` });
+  }
+  if (opt('metric')) {
+    const r = await page.evaluate(() => {
+      const { THREE, realBodyGroup, fallbackBodyGroup, interactiveMeshes } = window.__cv;
+      const bodyMeshes = [];
+      const src = realBodyGroup.children.length ? realBodyGroup : fallbackBodyGroup;
+      src.updateMatrixWorld(true);
+      src.traverse(o => { if (o.isMesh) bodyMeshes.push(o); });
+      const rc = new THREE.Raycaster(); const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-0.6, 0.0, -0.8).normalize()];
+      const insideOne = (p, mesh) => { let votes = 0; for (const d of dirs) { rc.set(p, d); if (rc.intersectObject(mesh, false).length % 2 === 1) votes++; } return votes >= 2; };
+      const inside = p => bodyMeshes.some(mesh => insideOne(p, mesh)); // union of (possibly overlapping) closed shells
+      const per = {}; const outPts = []; const v = new THREE.Vector3(); let tot = 0, out = 0;
+      const t0 = performance.now();
+      const skip = new Set(['pericardium']);
+      interactiveMeshes.forEach(m => {
+        const sid = m.userData.structureId; if (skip.has(sid)) return;
+        let vis = true; m.traverseAncestors(a => { if (!a.visible) vis = false; }); if (!m.visible || !vis) return;
+        m.updateMatrixWorld(true);
+        const pos = m.geometry.attributes.position; const stride = Math.max(1, Math.floor(pos.count / 40));
+        for (let i = 0; i < pos.count; i += stride) {
+          v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+          const ok = inside(v); tot++; per[sid] = per[sid] || [0, 0]; per[sid][0]++;
+          if (!ok) { out++; per[sid][1]++; if (outPts.length < 40) outPts.push([sid, (m.userData.label||''), +(v.x/9.56).toFixed(3), +(v.y/9.56).toFixed(3), +(v.z/9.56).toFixed(3)]); }
+        }
+      });
+      return { outPts, body: src === realBodyGroup ? 'real' : 'fallback', tot, out, pct: (100 * out / tot).toFixed(1), per, ms: Math.round(performance.now() - t0) };
+    });
+    console.log(JSON.stringify(r, null, 1));
+  }
+  console.log(logs.filter(l => !l.includes('tailwind')).slice(0, 30).join('\n'));
+  await browser.close();
+})();

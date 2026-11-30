@@ -1,0 +1,112 @@
+# Coronary and Cardiovascular Anatomy: Review, Fixes and SWOT
+
+## 1. What was wrong: "vessels dropping out of the body"
+
+Root causes, found by loading the models and measuring them rather than by eye:
+
+| # | Cause | Effect |
+|---|-------|--------|
+| 1 | The body shell was `Assets/body4Mesh_1338.glb`, a generic low-poly figure with arms abducted about 45°. It is **not** part of the Visible Human reference frame. | Arm arteries were authored straight down at x = ±3.1, so they ran outside the abducted arms. Leg and neck vessels didn't match its proportions either. |
+| 2 | The body, heart and lungs were each **re-normalised independently** (`normalizeAndPlaceGLB` with its own height and centre for each). | The NIH organs lost their shared registration, so the heart, lungs and body drifted relative to each other and to the procedural vessels. |
+| 3 | All vessels were hand-placed in an ad-hoc coordinate space. | Nothing tied them to real anatomy. |
+| 4 | `VH_M_Heart.glb` contains **no coronary arteries**, only chambers, valves and papillary muscles. Loading it hid the procedural heart. | The coronary arteries **disappeared** once the real heart loaded. The name filter `includes('coronary')` never matched anything. |
+
+**Measured** with an automated containment test (`tools/harness.js --metric`, a ray-parity inside/outside test of every vessel vertex sample against the displayed body shell):
+
+| Version | Vessel sample points outside the body |
+|---|---|
+| Before | **2,593 / 3,119 (83.1 %)** |
+| After (NIH models loaded) | **0 / 4,610 (0.0 %)** |
+| After (offline procedural fallback) | **0 / 3,419 (0.0 %)** |
+
+## 2. What changed
+
+* **One shared anatomical frame.** Every structure is now authored in the NIH HuBMAP **Visible Human Male (VH_M)** reference frame (metres; +x = patient left, +y = cranial, +z = anterior). One uniform scale (`VH_SCALE = 9.56`) maps it to the scene. The real CT-derived GLBs (skin, heart, lungs, cardiac vasculature) share that frame and are placed with the **same** transform, so they are co-registered by construction.
+* **Body shell:** `body4Mesh_1338.glb` is replaced by `VH_M_Skin.glb`, which is in the same frame as the organs.
+* **Real coronary tree:** the app now loads `VH_M_Blood_Vasculature_Heart.glb`, which provides LMCA, LAD, diagonals, OM, RCA, acute marginal, PDA, great/middle/small/anterior cardiac veins, coronary sinus, pulmonary trunk, PAs and pulmonary veins. The meshes sit in the beating heart group. Hovering over a branch shows its name, e.g. "Left anterior descending artery (LAD)". A **Coronaries** camera preset was added.
+* **Vessel paths derived from data:**
+  * The aorta (split into Ishimaru zones), arch branches, venae cavae, celiac, SMA, IMA, renals and iliac veins follow centrelines extracted from `VH_M_Blood_Vasculature.glb` (`tools/centerline.mjs`, a principal-curve fit).
+  * The HRA vasculature has no limb arteries. Those (subclavian → axillary → brachial → radial/ulnar; CIA → EIA → CFA → SFA/PFA → popliteal → AT/PT) and the limb veins and GSV are routed through limb cross-sections sliced from `VH_M_Skin.glb` (`tools/slice.mjs`).
+* **Offline fallback body** re-lofted from the real skin cross-sections, so vessels stay inside it too.
+* **Everything else re-registered:** skeleton, kidneys, diaphragm, fallback lungs, surgical overlays (Bentall, FET + TEVAR, F/BEVAR, EVAR, VA-ECMO), zone labels, camera presets and the CT-slice readout thresholds.
+* **Data-quality note:** the HRA mesh names its renal arteries left/right opposite to its own frame. The app labels them by their true side.
+
+### Colour consistency audit
+Every interactive mesh was enumerated in the browser and its colour checked against the colour key (Cardiac red, Overlap amber, Vascular cyan, Venous indigo).
+
+* **Fixed:** the cardiac veins were violet, which read as "Vascular (Venous)". They are now wine (cardiac family). Coronary arteries are bright scarlet, so they stand out on the darker myocardium without borrowing the amber Overlap colour.
+* **The yellow segments just below the "Z10–11 Iliac" label** are the **common femoral arteries** (`femoral_access`), not the iliacs. The data model deliberately classes CFA large-bore access (TAVR, VA-ECMO, Impella) as a shared overlap zone. Percutaneous access is done by cardiac/IC/intensivists, and open cutdown or bailout is usually done by vascular surgery. The iliacs (Zones 10–11) are correctly cyan, i.e. vascular-only. The confusion came from two things, both now fixed:
+  1. the amber segment had no label: there is now an amber **"CFA Access (shared)"** marker;
+  2. its record said "Zone 11 / CFA", which overlapped with the iliac record's "Zone 11, Vascular only": it now reads **"CFA (distal to Zone 11)"**.
+  * *Open question for the content owner:* the record's title says "CFA/SFA", but only the CFA is drawn amber. In many centres the CFA is still considered vascular territory. If your institution sees it that way, set `femoral_access.specialty` to `'vascular'`.
+
+## 3. SWOT
+
+### Strengths
+* Uses **real NIH Visible Human CT-derived anatomy** (HuBMAP HRA, CC BY 4.0), now properly co-registered.
+* **Clinically rich content model**: Ishimaru zones, specialty ownership, overlap decision splits, guideline citations, triage cases and guided tour.
+* A single self-contained `index.html` with no build step. It runs from any static host and degrades to an offline procedural model.
+* Strong interaction set: CT axial cut-away, pathology and repair overlays, blood-flow particles, heartbeat, themes and presenter mode.
+* **Now verifiable:** a reproducible containment metric and screenshot harness (`tools/`) make anatomical regressions measurable.
+
+### Weaknesses
+* **three.js r128 (2021)** loaded as UMD globals. There's no `OrbitControls`, BVH acceleration, or modern colour management, and the `examples/js` builds were removed upstream.
+* **Tailwind Play CDN** in production (JIT in the browser: slower first paint, and not recommended for production).
+* About **19 MB of uncompressed GLBs** hot-linked from `raw.githubusercontent.com` (skin 5.9 MB, lungs 6.4 MB, heart 4.1 MB, cardiac vasculature 2.8 MB). No Draco/meshopt compression, no caching strategy, no progress bar.
+* Limb vessels and the zone segmentation of the aorta are still **procedural tubes**, approximations along real centrelines rather than lumen meshes.
+* No coronary **dominance**, segment numbering (SYNTAX/AHA 17-segment) or myocardial territory mapping yet.
+* About 2,500 lines in one file: hard to test or review, and logic, data and markup are mixed.
+* Accessibility: canvas-only interaction, with no keyboard path through structures and limited ARIA.
+
+### Opportunities
+* **Open-source anatomy and data to integrate:**
+  * **HuBMAP HRA CCF library** (in use): add `VH_M_Blood_Vasculature.glb` (abdominal and hepatic vessels) and the female `VH_F_*` models for a sex toggle.
+  * **Vascular Model Repository (SimVascular, vascularmodel.com)**: patient-specific aorta, coronary and peripheral models with centrelines (CC BY-NC). Ideal for real lumen meshes and stenosis cases.
+  * **TotalSegmentator** (Apache-2.0): CT segmentation of 100+ structures, including the aorta, iliacs, subclavian, brachiocephalic and the heart chambers. Can produce real limb/iliac lumen meshes to replace procedural tubes.
+  * **ASOCA / ImageCAS** coronary CTA datasets (Grand Challenge / Kaggle): labelled coronary trees for a high-fidelity, segment-labelled coronary model.
+  * **VMTK** (BSD): centreline extraction, radius and branch splitting, a more robust version of `tools/centerline.mjs`.
+  * **BodyParts3D / Anatomography** (CC BY-SA): full systemic vasculature and skeleton in one frame.
+* **Rendering stack:** upgrade to three.js r16x+ ES modules with `OrbitControls`, `three-mesh-bvh` (fast picking on 185k-triangle skin), `KTX2`/`meshopt` compressed GLBs (roughly 5–10× smaller), and SSAO/outline passes so thin coronaries stay visible.
+* **Coronary-specific features:** right/left/co-dominance toggle, AHA segment labels, LAD/LCx/RCA perfusion territories on an AHA 17-segment bull's-eye, CABG graft overlays (LIMA–LAD, SVG–OM/RCA), PCI stent overlays, and a CT-FFR-style colour map.
+* **Education:** a quiz mode with click-to-identify scoring, and side-by-side "who to call" scenarios with branching.
+* **Deployment:** GitHub Pages with service-worker caching of the GLBs, plus a CI job running `tools/harness.js --metric` to fail any build where vessels leave the body.
+
+### Threats
+* **Hot-link fragility:** raw GitHub URLs can be rate-limited or blocked by hospital firewalls. Host copies, keeping the pinned commit for provenance.
+* **Clinical accuracy and liability:** the guideline content and territory assignments vary by institution and over time. A visible disclaimer and dated sources are needed, plus regular review.
+* **Licensing:** HRA is CC BY 4.0 (attribution present). Mixing in NC/SA datasets (SimVascular, BodyParts3D) changes the reuse terms.
+* **Performance on low-end and mobile GPUs:** 19 MB of assets and transparent Fresnel shaders over large meshes can drop the frame rate.
+* **Dependency drift:** pinned CDNs for r128 and the Tailwind Play CDN may eventually be removed.
+
+## 4. Prioritised improvement backlog
+
+| Priority | Item | Effort |
+|---|---|---|
+| P0 | Done: co-register all anatomy in the VH_M frame; restore coronaries; containment test | ✔ |
+| P1 | Self-host GLBs with meshopt compression and a loading progress bar; service-worker cache | S |
+| P1 | Add `tools/harness.js --metric` to CI (fail if any vessel point is outside the body) | S |
+| P1 | Coronary dominance toggle + AHA segment labels + CABG/PCI overlays | M |
+| P2 | Replace procedural iliac/limb tubes with TotalSegmentator- or VMR-derived lumen meshes | M |
+| P2 | Upgrade to three.js ES modules + OrbitControls + three-mesh-bvh; replace the Tailwind Play CDN with built CSS | M |
+| P2 | Female model (VH_F) toggle; abdominal HRA vasculature layer | S |
+| P3 | Split `index.html` into modules (data / scene / UI); keyboard navigation + ARIA | M |
+
+## 5. Reproducing the measurements
+
+```bash
+cd tools
+npm install && npx tailwindcss -c tw.config.js -i in.css -o tw.css
+# Optional: put the HRA GLBs in tools/.assets/ (otherwise fetched from GitHub)
+node harness.js ../index.html /tmp/check --metric --shots=full,coronary,limbs --wait=12000
+node harness.js ../index.html /tmp/check --offline --metric --shots=full --wait=6000
+node centerline.mjs path/to/VH_M_Blood_Vasculature.glb "aort|carotid|renal" 7
+node slice.mjs path/to/VH_M_Skin.glb 0.4 0.0 -0.4
+```
+`index.html?debug` exposes `window.__cv` (scene, meshes, camera state) for these scripts.
+
+| Before | After |
+|---|---|
+| ![before](img/before-full.jpg) | ![after](img/after-full.jpg) |
+| ![before limbs](img/before-limbs.jpg) | ![after limbs](img/after-limbs.jpg) |
+
+Coronary close-up (real NIH coronary tree): ![coronary](img/after-coronary.jpg)
