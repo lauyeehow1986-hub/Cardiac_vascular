@@ -1,10 +1,10 @@
-```html
+
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CardioVasc 3D Ultimate — Real Visible Human CT &amp; Surgical Anatomy Atlas</title>
+  <title>CardioVasc 3D Pro — World-Class Cardiac vs. Vascular Surgical Atlas</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -29,7 +29,9 @@
   </script>
   <style>
     html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #04070f; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
-    #canvas-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #0e192d 0%, #050912 70%, #020409 100%); }
+    #canvas-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #0e192d 0%, #050912 70%, #020409 100%); transition: background 0.35s ease; }
+    #canvas-wrap.theme-light { background: radial-gradient(ellipse at 50% 38%, #ffffff 0%, #f1f5f9 65%, #e2e8f0 100%); }
+    #canvas-wrap.theme-angio { background: radial-gradient(ellipse at 50% 38%, #071426 0%, #02060e 72%, #000205 100%); }
     #three-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
     #three-canvas:active { cursor: grabbing; }
     .zone-label {
@@ -53,7 +55,7 @@
     .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
     .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 9999px; }
     .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.7); }
-    .glass { background: rgba(8, 13, 25, 0.85); backdrop-filter: blur(14px); border: 1px solid rgba(148, 163, 184, 0.16); }
+    .glass { background: rgba(8, 13, 25, 0.86); backdrop-filter: blur(14px); border: 1px solid rgba(148, 163, 184, 0.18); }
     @keyframes pulseRing {
       0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
       50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
@@ -61,6 +63,8 @@
     .pulse-amber { animation: pulseRing 2s infinite; }
     body.presentation-mode #side-panel { display: none !important; }
     body.presentation-mode #pres-exit-btn { display: inline-flex !important; }
+    body.presentation-mode #tour-bar { display: flex !important; }
+    input[type="range"].ct-slider { accent-color: #38bdf8; }
   </style>
 </head>
 <body class="flex flex-col h-screen w-screen overflow-hidden select-none">
@@ -68,14 +72,14 @@
   <!-- TOP NAVIGATION BAR -->
   <header class="h-14 shrink-0 px-3 sm:px-4 bg-slate-950/95 border-b border-slate-800/80 flex items-center justify-between gap-2 z-30">
     <div class="flex items-center gap-2.5 min-w-0">
-      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500 via-amber-500 to-sky-500 flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500 via-amber-500 to-sky-500 flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/25">
         <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
         </svg>
       </div>
       <div class="truncate">
-        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate">CardioVasc 3D Ultimate</h1>
-        <p class="text-[11px] text-slate-400 leading-tight hidden md:block">NIH Visible Human CT Mesh · Cardiac vs. Vascular &amp; Overlap Atlas</p>
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate">CardioVasc 3D Pro</h1>
+        <p class="text-[11px] text-slate-400 leading-tight hidden md:block">NIH Visible Human CT · Hemodynamics · Surgical Repair &amp; Overlap Atlas</p>
       </div>
     </div>
 
@@ -95,15 +99,20 @@
 
     <!-- RIGHT ACTIONS -->
     <div class="flex items-center gap-1.5 shrink-0">
+      <select id="render-theme-select" title="Switch 3D Studio Render Theme" class="hidden lg:block px-2 py-1.5 rounded-lg text-xs font-medium bg-slate-900 text-slate-200 border border-slate-700/80 focus:outline-none focus:border-sky-400 cursor-pointer">
+        <option value="cinematic">Studio: Cinematic CT</option>
+        <option value="angio">Studio: X-Ray Angio</option>
+        <option value="light">Studio: Light Slide</option>
+      </select>
       <label for="glb-file-input" title="Load a custom .GLB/.GLTF 3D human anatomy mesh" class="cursor-pointer px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition hidden xl:inline-flex items-center gap-1.5">
         <span>+ Custom .GLB</span>
         <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
       </label>
       <button type="button" id="btn-snapshot" title="Download PNG Snapshot for Slides" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition flex items-center gap-1.5">
         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-        <span class="hidden lg:inline">Snapshot PNG</span>
+        <span class="hidden lg:inline">PNG</span>
       </button>
-      <button type="button" id="btn-present" title="Toggle Clean Presentation Display Mode" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 transition flex items-center gap-1.5">
+      <button type="button" id="btn-present" title="Launch Guided Keynote Presentation Mode" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 transition flex items-center gap-1.5">
         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
         <span class="hidden sm:inline">Present</span>
       </button>
@@ -134,45 +143,59 @@
         <p class="text-[10px] text-slate-400 mt-1">Click to inspect specialty &amp; procedures</p>
       </div>
 
-      <!-- FLOATING COLOR LEGEND + REAL CT MESH STATUS (TOP-LEFT) -->
-      <div class="absolute top-3 left-3 z-20 glass rounded-xl p-2.5 sm:p-3 max-w-[248px] shadow-xl space-y-2.5">
+      <!-- FLOATING COLOR LEGEND + SURGICAL REPAIR SIMULATOR + CT SLICE (TOP-LEFT) -->
+      <div class="absolute top-3 left-3 z-20 glass rounded-xl p-2.5 sm:p-3 w-[248px] shadow-xl space-y-2.5 max-h-[calc(100%-84px)] overflow-y-auto custom-scroll">
         <div>
           <div class="flex items-center justify-between gap-2 mb-1.5">
             <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Anatomical Color Key</span>
             <span id="ct-mesh-badge" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/35">Loading CT GLB…</span>
           </div>
-          <div class="space-y-1.5 text-xs">
+          <div class="space-y-1 text-xs">
             <div class="flex items-center gap-2">
-              <span class="w-3 h-3 rounded-sm bg-red-500 shadow shadow-red-500/50 shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-red-500 shadow shadow-red-500/50 shrink-0"></span>
               <span class="text-slate-100 font-medium">Cardiac Surgery</span>
               <span class="text-[10px] text-slate-400 ml-auto">Heart &amp; Root</span>
             </div>
             <div class="flex items-center gap-2">
-              <span class="w-3 h-3 rounded-sm bg-amber-400 shadow shadow-amber-400/50 shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-amber-400 shadow shadow-amber-400/50 shrink-0"></span>
               <span class="text-amber-300 font-semibold">Overlap Zone</span>
               <span class="text-[10px] text-slate-400 ml-auto">Shared / Joint</span>
             </div>
             <div class="flex items-center gap-2">
-              <span class="w-3 h-3 rounded-sm bg-sky-400 shadow shadow-sky-400/50 shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-sky-400 shadow shadow-sky-400/50 shrink-0"></span>
               <span class="text-slate-100 font-medium">Vascular (Arterial)</span>
               <span class="text-[10px] text-slate-400 ml-auto">Systemic</span>
             </div>
             <div class="flex items-center gap-2">
-              <span class="w-3 h-3 rounded-sm bg-indigo-400 shadow shadow-indigo-400/50 shrink-0"></span>
+              <span class="w-2.5 h-2.5 rounded-sm bg-indigo-400 shadow shadow-indigo-400/50 shrink-0"></span>
               <span class="text-slate-200 font-medium">Vascular (Venous)</span>
               <span class="text-[10px] text-slate-400 ml-auto">Deep / GSV</span>
             </div>
           </div>
         </div>
 
-        <!-- LIVE 3D PATHOLOGY SIMULATOR -->
+        <!-- 6-MODE 3D SURGICAL REPAIR & PATHOLOGY SIMULATOR -->
         <div class="pt-2 border-t border-slate-700/60">
-          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">3D Pathology Overlay</div>
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">3D Surgical Repair &amp; Pathology</div>
           <div class="grid grid-cols-2 gap-1" id="pathology-btns">
-            <button type="button" data-path="none" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-700 text-white transition">Normal</button>
-            <button type="button" data-path="type_a" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">Type A (Card)</button>
-            <button type="button" data-path="type_b" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">Type B (Ovrlp)</button>
-            <button type="button" data-path="aaa" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-sky-300 hover:bg-sky-500/20 border border-sky-500/25 transition">AAA (Vasc)</button>
+            <button type="button" data-path="none" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-700 text-white transition">Normal Map</button>
+            <button type="button" data-path="type_a" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">Type A + Bentall</button>
+            <button type="button" data-path="type_b" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">FET + TEVAR</button>
+            <button type="button" data-path="taaa_bevar" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">TAAA F-BEVAR</button>
+            <button type="button" data-path="aaa" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-sky-300 hover:bg-sky-500/20 border border-sky-500/25 transition">AAA + EVAR</button>
+            <button type="button" data-path="ecmo_access" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">VA-ECMO / DPC</button>
+          </div>
+        </div>
+
+        <!-- AXIAL CT CUTAWAY SLIDER -->
+        <div class="pt-2 border-t border-slate-700/60">
+          <div class="flex items-center justify-between text-[10px] mb-1">
+            <span class="font-bold uppercase tracking-wider text-slate-400">Axial CT Cutaway</span>
+            <span id="ct-slice-readout" class="font-semibold text-sky-300">Full Body</span>
+          </div>
+          <input type="range" id="ct-slice-slider" min="-8.5" max="9.0" step="0.1" value="9.0" class="ct-slider w-full h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+          <div class="flex justify-between text-[9px] text-slate-500 mt-0.5">
+            <span>Ankles</span><span>T12 Diaph</span><span>Arch</span><span>Full</span>
           </div>
         </div>
       </div>
@@ -187,9 +210,20 @@
         <button type="button" id="tog-body" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-sky-300 border-sky-500/40 hover:bg-slate-800/90 transition">Body Shell: ON</button>
         <button type="button" id="tog-skeleton" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-slate-200 border-slate-500/40 hover:bg-slate-800/90 transition">Skeleton &amp; Organs: ON</button>
         <button type="button" id="tog-veins" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-indigo-300 border-indigo-500/40 hover:bg-slate-800/90 transition">Venous Tree: ON</button>
+        <button type="button" id="tog-flow" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-emerald-300 border-emerald-500/40 hover:bg-slate-800/90 transition">Blood Flow: ON</button>
         <button type="button" id="tog-zones" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-amber-300 border-amber-500/40 hover:bg-slate-800/90 transition">Ishimaru Z0–11: ON</button>
         <button type="button" id="tog-pulse" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-red-300 border-red-500/40 hover:bg-slate-800/90 transition">Heartbeat: ON</button>
         <button type="button" id="tog-rotate" data-active="false" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-slate-400 hover:bg-slate-800/90 transition">Auto-Rotate: OFF</button>
+      </div>
+
+      <!-- GUIDED KEYNOTE TOUR BAR (VISIBLE IN PRESENTATION MODE) -->
+      <div id="tour-bar" class="hidden absolute bottom-16 left-1/2 -translate-x-1/2 z-30 glass rounded-2xl px-4 py-2.5 items-center gap-3 max-w-2xl w-[92%] shadow-2xl border-amber-500/35">
+        <button type="button" id="tour-prev" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white shrink-0">← Prev</button>
+        <div class="flex-1 min-w-0 text-center">
+          <div id="tour-title" class="text-xs font-bold text-amber-300 truncate">1/6 · Full Cardiovascular Territory Map</div>
+          <div id="tour-caption" class="text-[11px] text-slate-200 truncate">Crimson = Cardiac · Amber-Gold = Shared Overlap · Cyan/Indigo = Vascular</div>
+        </div>
+        <button type="button" id="tour-next" class="px-2.5 py-1 rounded-lg bg-amber-500/25 hover:bg-amber-500/40 border border-amber-400/40 text-xs font-bold text-amber-200 shrink-0">Next →</button>
       </div>
 
       <!-- BOTTOM FLOATING CAMERA PRESET DOCK -->
@@ -205,17 +239,18 @@
       </div>
 
       <!-- TOAST NOTIFICATION -->
-      <div id="toast" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xl"></div>
+      <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xl"></div>
     </section>
 
     <!-- RIGHT: CLINICAL INSPECTOR & PROCEDURE EXPLORER -->
     <aside id="side-panel" class="hidden md:flex flex-col w-full md:w-[410px] lg:w-[450px] shrink-0 bg-slate-950/95 border-l border-slate-800/90 h-full z-25 absolute md:relative inset-0 md:inset-auto">
       <!-- PANEL TABS -->
       <div class="flex items-center border-b border-slate-800 px-2 pt-2 gap-1 shrink-0 bg-slate-950">
-        <button type="button" data-tab="inspector" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-amber-400 text-white bg-slate-900/70 transition">Inspector</button>
-        <button type="button" data-tab="overlap" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Overlap Matrix</button>
-        <button type="button" data-tab="procedures" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Surgeries</button>
-        <button type="button" data-tab="governance" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Why CTVS?</button>
+        <button type="button" data-tab="inspector" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-amber-400 text-white bg-slate-900/70 transition">Inspector</button>
+        <button type="button" data-tab="overlap" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Overlap</button>
+        <button type="button" data-tab="triage" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Who to Call?</button>
+        <button type="button" data-tab="procedures" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Surgeries</button>
+        <button type="button" data-tab="governance" class="panel-tab flex-1 py-2 text-[11px] font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">CTVS?</button>
         <button type="button" id="btn-close-mobile" class="md:hidden px-2 py-1 text-slate-400 hover:text-white text-sm font-bold">✕</button>
       </div>
 
@@ -726,7 +761,7 @@
         title: 'Aortic Arch Aneurysm (Open vs. Hybrid vs. Endoarch)',
         targetId: 'aorta_z1_2',
         camera: 'arch',
-        pathology: 'none',
+        pathology: 'type_b',
         zone: 'Zones 0C–2',
         open: 'Cardiac Surgery performs Total Arch Replacement & Frozen Elephant Trunk (FET) under CPB + selective antegrade cerebral perfusion.',
         endo: 'Joint Aortic Team (Cardiac + Vascular ± IR) deploys branched endoarch (Gore TBE, RelayBranch) or Type I–III Hybrid Debranching + TEVAR.',
@@ -738,7 +773,7 @@
         title: 'Descending Thoracic (DTA) & Thoracoabdominal (TAAA)',
         targetId: 'aorta_z5_8',
         camera: 'taaa',
-        pathology: 'none',
+        pathology: 'taaa_bevar',
         zone: 'Zones 3–8 (Crawford I–V)',
         open: 'Tandem Cardiac (left heart bypass / DHCA) + Vascular (retroperitoneal exposure, visceral/renal reimplantation) for Extents I–III; Vascular for Extent IV.',
         endo: 'Vascular Surgery performs 67.2% of TEVARs & 69.7% of F-BEVARs vs. 19.7% & 14.5% Cardiac (Illinois 82-hospital data).',
@@ -750,7 +785,7 @@
         title: 'VA-ECMO & Impella Peripheral Access / Bailout',
         targetId: 'femoral_access',
         camera: 'limbs',
-        pathology: 'none',
+        pathology: 'ecmo_access',
         zone: 'CFA / SFA / Axillary',
         open: 'Vascular Surgery performs open SFA cutdown for distal perfusion cannula (DPC), femoral T-grafts, open decannulation/patch angioplasty, and 4-compartment fasciotomy.',
         endo: 'Cardiac / IC / Intensivists place percutaneous VA-ECMO & Impella CP; Cardiac or Vascular performs surgical axillary cutdown (8–10 mm Dacron graft) for Impella 5.0/5.5.',
@@ -762,7 +797,7 @@
         title: 'TAVR / TAVI Large-Bore & Alternative Access',
         targetId: 'femoral_access',
         camera: 'limbs',
-        pathology: 'none',
+        pathology: 'ecmo_access',
         zone: 'Iliofemoral / Carotid / Subclavian',
         open: 'Alternative-access (~20% of candidates): Transcarotid & axillary cutdowns divided between Vascular and Cardiac; transapical/brachiocephalic = Cardiac.',
         endo: 'Transfemoral TAVR performed percutaneously by Interventional Cardiology & Cardiac Surgery (71% active Cardiac involvement in 2025 SFCTCV survey).',
@@ -795,6 +830,68 @@
       }
     ];
 
+    const TRIAGE_CASES = [
+      {
+        id: 'tc1',
+        vignette: '64M with sudden tearing chest pain. CTA shows an Acute Type A Aortic Dissection originating 2 cm above the aortic valve (Zone 0A–0B).',
+        answer: 'cardiac',
+        camera: 'heart',
+        targetId: 'aorta_z0ab',
+        pathology: 'type_a',
+        verdict: 'Cardiac Surgery (Immediate Emergency)',
+        rationale: 'Acute Type A dissection is an absolute Cardiac Surgery emergency requiring median sternotomy, CPB, and ascending/hemiarch replacement (Bentall/David if root involved). Vascular is only consulted if distal malperfusion persists.'
+      },
+      {
+        id: 'tc2',
+        vignette: '71M with a 6.4 cm degenerative Crawford Extent II Thoracoabdominal Aortic Aneurysm (Zones 5–8) with suitable anatomy for fenestrated/branched endografting.',
+        answer: 'joint',
+        camera: 'taaa',
+        targetId: 'aorta_z5_8',
+        pathology: 'taaa_bevar',
+        verdict: 'Joint Aortic Team (Vascular leads F-BEVAR; Tandem Open if CTD)',
+        rationale: 'Zones 5–8 sit squarely in the Overlap Zone. In US 82-hospital data, Vascular performs 69.7% of F-BEVARs (equivalent to open under 2024 EACTS/STS Class IIa). If Marfan/Loeys-Dietz were present, tandem Cardiac + Vascular open repair is Class I.'
+      },
+      {
+        id: 'tc3',
+        vignette: '58F in cardiogenic shock on right femoral VA-ECMO develops a pale, cold, pulseless right foot after percutaneous distal perfusion cannula attempts fail.',
+        answer: 'vascular',
+        camera: 'limbs',
+        targetId: 'femoral_access',
+        pathology: 'ecmo_access',
+        verdict: 'Vascular Surgery (Open SFA DPC Cutdown & Limb Salvage)',
+        rationale: 'Peripheral VA-ECMO carries a 12.6% acute limb ischemia rate. Vascular Surgery performs open SFA cutdown for a distal perfusion cannula (cutting ALI by ~16%, OR 0.31), femoral T-grafts, and fasciotomy if compartment syndrome develops.'
+      },
+      {
+        id: 'tc4',
+        vignette: '74M with an asymptomatic 5.9 cm infrarenal abdominal aortic aneurysm (Zone 9) with a 2.2 cm healthy infrarenal neck and normal iliacs.',
+        answer: 'vascular',
+        camera: 'taaa',
+        targetId: 'aorta_z9',
+        pathology: 'aaa',
+        verdict: 'Vascular Surgery (Standard EVAR or Open AAA)',
+        rationale: 'Zone 9 (infrarenal abdominal aorta) is primary Vascular Surgery territory — open AAA repair is almost exclusively Vascular, and standard EVAR is predominantly Vascular (~59% in US multi-hospital data).'
+      },
+      {
+        id: 'tc5',
+        vignette: '67M scheduled for 3-vessel CABG is found to have an 85% symptomatic left internal carotid artery stenosis (recent right-hand TIA).',
+        answer: 'joint',
+        camera: 'carotid',
+        targetId: 'carotid_arteries',
+        pathology: 'none',
+        verdict: 'Joint Vascular + Cardiac (Synchronous CEA + CABG or Staged TCAR)',
+        rationale: '2023 ESVS and 2022 SVS guidelines recommend synchronous CEA (Vascular) immediately followed by CABG (Cardiac), or staged TCAR/CAS + CABG with careful DAPT bridging.'
+      }
+    ];
+
+    const TOUR_STOPS = [
+      { title: '1/6 · Full Cardiovascular Territory Map', caption: 'Crimson = Cardiac Only · Amber-Gold = Shared Overlap · Cyan/Indigo = Vascular Surgery', cam: 'full', filter: 'all', path: 'none', target: 'aorta_z1_2' },
+      { title: '2/6 · Pure Cardiac Surgery Territory', caption: 'Heart chambers, valves, coronaries, pericardium, pulmonary trunk & aortic root/ascending (Zone 0A–0B)', cam: 'heart', filter: 'cardiac', path: 'type_a', target: 'aorta_z0ab' },
+      { title: '3/6 · The Aortic Arch Handoff (Zones 0C–4)', caption: 'Cardiac performs Open Total Arch / FET; Vascular & Joint Teams lead TEVAR & Hybrid Arch repair', cam: 'arch', filter: 'overlap', path: 'type_b', target: 'aorta_z1_2' },
+      { title: '4/6 · Thoracoabdominal Overlap (Zones 5–8)', caption: 'Tandem Cardiac + Vascular open Extent I–III repair vs. Vascular-led Fenestrated/Branched EVAR (69.7%)', cam: 'taaa', filter: 'overlap', path: 'taaa_bevar', target: 'aorta_z5_8' },
+      { title: '5/6 · Iliofemoral Access & Bailout Overlap', caption: 'Shared large-bore TAVR/VA-ECMO/Impella access; Vascular leads open DPC cutdown, patch repair & limb salvage', cam: 'limbs', filter: 'overlap', path: 'ecmo_access', target: 'femoral_access' },
+      { title: '6/6 · Pure Vascular Surgery Territory', caption: 'Extracranial carotids, upper/lower limbs, visceral/renal, infrarenal AAA (Zone 9 EVAR), veins & dialysis AVF', cam: 'full', filter: 'vascular', path: 'aaa', target: 'aorta_z9' }
+    ];
+
     const PROCEDURE_DIRECTORY = {
       cardiac: [
         { cat: 'Coronary Revascularization', items: 'CABG (on-pump, off-pump, robotic/minimally invasive), IMA/radial/vein harvesting' },
@@ -817,33 +914,35 @@
     };
 
     // =========================================================================
-    // 3. THREE.JS SCENE + REAL NIH VISIBLE HUMAN CT GLB LOADER + TAPERED VESSELS
+    // 3. THREE.JS SCENE + REAL NIH VISIBLE HUMAN CT GLBS + HEMODYNAMICS + CT SLICE
     // =========================================================================
     const canvas = document.getElementById('three-canvas');
     const canvasWrap = document.getElementById('canvas-wrap');
     const labelsLayer = document.getElementById('labels-layer');
     const ctBadge = document.getElementById('ct-mesh-badge');
 
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setClearColor(0x04070f, 1);
+    renderer.setClearColor(0x000000, 0);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
+    renderer.localClippingEnabled = true;
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x04070f, 0.013);
-
     const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
 
+    // Axial CT Clipping Plane (cuts from top downward so user can inspect interior!)
+    const axialClipPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 9.2);
+
     // Surgical studio lighting
-    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.78));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.82));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.38);
     keyLight.position.set(9, 14, 13);
     scene.add(keyLight);
-    const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.58);
     fillLight.position.set(-11, 5, 9);
     scene.add(fillLight);
-    const rimLight = new THREE.DirectionalLight(0xfef08a, 0.45);
+    const rimLight = new THREE.DirectionalLight(0xfef08a, 0.48);
     rimLight.position.set(0, 7, -14);
     scene.add(rimLight);
 
@@ -855,9 +954,7 @@
       ctx.fillStyle = '#808080';
       ctx.fillRect(0, 0, 256, 256);
       for (let i = 0; i < 800; i++) {
-        const y = Math.random() * 256;
-        const x = Math.random() * 256;
-        const w = 16 + Math.random() * 54;
+        const y = Math.random() * 256, x = Math.random() * 256, w = 16 + Math.random() * 54;
         const shade = 110 + Math.floor(Math.random() * 40);
         ctx.fillStyle = `rgba(${shade},${shade},${shade},0.22)`;
         ctx.fillRect(x, y, w, 1.5);
@@ -869,7 +966,16 @@
     }
     const tissueBump = createTissueBumpTexture();
 
-    // Subtle CT pedestal ring
+    // Glowing axial CT scanner ring (visible when clipping slider < 8.8)
+    const ctRingMesh = new THREE.Mesh(
+      new THREE.RingGeometry(1.9, 2.02, 64),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
+    );
+    ctRingMesh.rotation.x = -Math.PI / 2;
+    ctRingMesh.position.y = 9.0;
+    ctRingMesh.visible = false;
+    scene.add(ctRingMesh);
+
     const stageRing = new THREE.Mesh(
       new THREE.RingGeometry(3.4, 3.52, 64),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
@@ -905,6 +1011,7 @@
     heartPulseGroup.add(realHeartGroup);
 
     const pathologyGroup = new THREE.Group();
+    const flowGroup = new THREE.Group();
     const customGlbGroup = new THREE.Group();
 
     rootGroup.add(bodyGroup);
@@ -912,15 +1019,18 @@
     rootGroup.add(venousGroup);
     rootGroup.add(heartPulseGroup);
     rootGroup.add(pathologyGroup);
+    rootGroup.add(flowGroup);
     rootGroup.add(customGlbGroup);
 
     const interactiveMeshes = [];
     const structureMeshes = {};
+    const flowTracks = []; // { curve, colorHex, speed, count, isVenous }
 
     function registerMesh(mesh, structureId, specialty) {
       mesh.userData = {
         structureId,
         specialty,
+        baseColor: (mesh.material && mesh.material.color) ? mesh.material.color.getHex() : 0xffffff,
         baseEmissiveIntensity: (mesh.material && mesh.material.emissiveIntensity !== undefined) ? mesh.material.emissiveIntensity : 0.16,
         baseOpacity: (mesh.material && mesh.material.opacity !== undefined) ? mesh.material.opacity : 1.0
       };
@@ -936,7 +1046,7 @@
         emissive: opts.emissive !== undefined ? opts.emissive : hex,
         emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 0.16,
         roughness: opts.roughness !== undefined ? opts.roughness : 0.28,
-        metalness: 0.08,
+        metalness: opts.metalness !== undefined ? opts.metalness : 0.08,
         bumpMap: tissueBump,
         bumpScale: opts.bumpScale !== undefined ? opts.bumpScale : 0.018,
         transparent: true,
@@ -945,18 +1055,23 @@
       });
     }
 
-    function createFresnelGlassMat(hexColor, rimPower = 2.4, opacity = 0.52) {
+    function createFresnelGlassMat(hexColor, rimPower = 2.4, opacity = 0.52, clippable = true) {
       return new THREE.ShaderMaterial({
         uniforms: {
           uColor: { value: new THREE.Color(hexColor) },
           uPower: { value: rimPower },
-          uOpacity: { value: opacity }
+          uOpacity: { value: opacity },
+          uClipY: { value: 9.2 },
+          uUseClip: { value: clippable ? 1.0 : 0.0 }
         },
         vertexShader: `
           varying vec3 vNormal;
           varying vec3 vViewPos;
+          varying float vWorldY;
           void main() {
-            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            vec4 worldPos = modelMatrix * vec4(position, 1.0);
+            vWorldY = worldPos.y;
+            vec4 mvPosition = viewMatrix * worldPos;
             vNormal = normalize(normalMatrix * normal);
             vViewPos = -mvPosition.xyz;
             gl_Position = projectionMatrix * mvPosition;
@@ -966,9 +1081,13 @@
           uniform vec3 uColor;
           uniform float uPower;
           uniform float uOpacity;
+          uniform float uClipY;
+          uniform float uUseClip;
           varying vec3 vNormal;
           varying vec3 vViewPos;
+          varying float vWorldY;
           void main() {
+            if (uUseClip > 0.5 && vWorldY > uClipY) discard;
             vec3 viewDir = normalize(vViewPos);
             float ndotv = abs(dot(normalize(vNormal), viewDir));
             float fresnel = pow(1.0 - ndotv, uPower);
@@ -982,28 +1101,26 @@
         side: THREE.DoubleSide
       });
     }
+    const clippableGlassMats = [];
+    function trackedGlassMat(hex, pow, op) {
+      const m = createFresnelGlassMat(hex, pow, op, true);
+      clippableGlassMats.push(m);
+      return m;
+    }
 
     function buildTaperedTubeGeometry(curve, tubularSegs, radialSegs, radiusFn) {
       const frames = curve.computeFrenetFrames(tubularSegs, false);
-      const positions = [];
-      const normals = [];
-      const uvs = [];
-      const indices = [];
-      const p = new THREE.Vector3();
-      const n = new THREE.Vector3();
+      const positions = [], normals = [], uvs = [], indices = [];
+      const p = new THREE.Vector3(), n = new THREE.Vector3();
       for (let i = 0; i <= tubularSegs; i++) {
         const u = i / tubularSegs;
         curve.getPointAt(u, p);
         const r = radiusFn(u);
-        const N = frames.normals[i];
-        const B = frames.binormals[i];
+        const N = frames.normals[i], B = frames.binormals[i];
         for (let j = 0; j <= radialSegs; j++) {
           const v = (j / radialSegs) * Math.PI * 2;
-          const sin = Math.sin(v);
-          const cos = -Math.cos(v);
-          n.x = cos * N.x + sin * B.x;
-          n.y = cos * N.y + sin * B.y;
-          n.z = cos * N.z + sin * B.z;
+          const sin = Math.sin(v), cos = -Math.cos(v);
+          n.x = cos * N.x + sin * B.x; n.y = cos * N.y + sin * B.y; n.z = cos * N.z + sin * B.z;
           n.normalize();
           positions.push(p.x + r * n.x, p.y + r * n.y, p.z + r * n.z);
           normals.push(n.x, n.y, n.z);
@@ -1035,17 +1152,17 @@
       const geom = buildTaperedTubeGeometry(curve, opts.tSegs || 28, opts.rSegs || 14, radiusFn);
       const mesh = new THREE.Mesh(geom, makeTissueMat(hex, opts));
       parent.add(mesh);
+      if (opts.flowCount) {
+        flowTracks.push({ curve, colorHex: opts.flowColor || hex, speed: opts.flowSpeed || 0.28, count: opts.flowCount, isVenous: specialty === 'venous' });
+      }
       return registerMesh(mesh, structureId, specialty);
     }
 
     function buildLoftedMesh(stations, radialSegs, mat) {
-      const positions = [];
-      const indices = [];
+      const positions = [], indices = [];
       const nS = stations.length;
       for (let i = 0; i < nS; i++) {
-        const st = stations[i];
-        const cx = st.cx || 0;
-        const cz = st.cz || 0;
+        const st = stations[i], cx = st.cx || 0, cz = st.cz || 0;
         for (let j = 0; j <= radialSegs; j++) {
           const a = (j / radialSegs) * Math.PI * 2;
           positions.push(cx + Math.cos(a) * st.rx, st.y, cz + Math.sin(a) * st.rz);
@@ -1053,12 +1170,9 @@
       }
       for (let i = 0; i < nS - 1; i++) {
         for (let j = 0; j < radialSegs; j++) {
-          const a = i * (radialSegs + 1) + j;
-          const b = (i + 1) * (radialSegs + 1) + j;
-          const c = (i + 1) * (radialSegs + 1) + j + 1;
-          const d = i * (radialSegs + 1) + j + 1;
-          indices.push(a, d, b);
-          indices.push(b, d, c);
+          const a = i * (radialSegs + 1) + j, b = (i + 1) * (radialSegs + 1) + j;
+          const c = (i + 1) * (radialSegs + 1) + j + 1, d = i * (radialSegs + 1) + j + 1;
+          indices.push(a, d, b); indices.push(b, d, c);
         }
       }
       const geom = new THREE.BufferGeometry();
@@ -1068,9 +1182,9 @@
       return new THREE.Mesh(geom, mat);
     }
 
-    // ---- FALLBACK BODY (INSTANTLY VISIBLE WHILE REAL NIH CT GLB STREAMS IN) ----
+    // ---- FALLBACK BODY ----
     function buildFallbackBody() {
-      const glassMat = createFresnelGlassMat(0x7dd3fc, 2.35, 0.45);
+      const glassMat = trackedGlassMat(0x7dd3fc, 2.35, 0.45);
       const torsoStations = [
         { y: 8.6, rx: 0.05, rz: 0.05 }, { y: 8.1, rx: 0.76, rz: 0.88 }, { y: 7.2, rx: 0.68, rz: 0.80 },
         { y: 6.4, rx: 0.45, rz: 0.48 }, { y: 5.6, rx: 1.45, rz: 0.80 }, { y: 5.1, rx: 2.08, rz: 1.04 },
@@ -1090,16 +1204,14 @@
       });
     }
 
-    // ---- SKELETON & VISCERAL LANDMARKS (RIBS, SPINE, CLAVICLES, PELVIS, DIAPHRAGM, KIDNEYS) ----
+    // ---- SKELETON & VISCERAL LANDMARKS (CLIPPABLE BY AXIAL CT SLICE) ----
     function buildSkeletonAndOrgans() {
       const boneMat = new THREE.MeshStandardMaterial({
-        color: 0xcbd5e1, roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.16, depthWrite: false
+        color: 0xcbd5e1, roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.17, depthWrite: false,
+        clippingPlanes: [axialClipPlane]
       });
       for (let i = 0; i < 20; i++) {
-        const t = i / 19;
-        const y = 6.2 - t * 7.25;
-        const z = -0.62 - Math.sin(t * Math.PI * 1.35) * 0.14;
-        const r = 0.19 + t * 0.12;
+        const t = i / 19, y = 6.2 - t * 7.25, z = -0.62 - Math.sin(t * Math.PI * 1.35) * 0.14, r = 0.19 + t * 0.12;
         const vert = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 0.22, 12), boneMat);
         vert.position.set(0, y, z);
         skeletonGroup.add(vert);
@@ -1110,23 +1222,17 @@
 
       [-1, 1].forEach(side => {
         const clavCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.16, 5.18, 0.78),
-          new THREE.Vector3(side * 0.95, 5.32, 0.66),
-          new THREE.Vector3(side * 1.82, 5.26, 0.15)
+          new THREE.Vector3(side * 0.16, 5.18, 0.78), new THREE.Vector3(side * 0.95, 5.32, 0.66), new THREE.Vector3(side * 1.82, 5.26, 0.15)
         ]);
         skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(clavCurve, 16, 0.055, 8, false), boneMat));
       });
 
       for (let r = 0; r < 10; r++) {
-        const f = r / 9;
-        const yBack = 5.10 - f * 2.85;
-        const yFront = 4.92 - f * 2.95;
-        const width = 1.25 + Math.sin(f * Math.PI * 0.82) * 0.44;
-        const depth = 0.78 + Math.sin(f * Math.PI * 0.8) * 0.22;
+        const f = r / 9, yBack = 5.10 - f * 2.85, yFront = 4.92 - f * 2.95;
+        const width = 1.25 + Math.sin(f * Math.PI * 0.82) * 0.44, depth = 0.78 + Math.sin(f * Math.PI * 0.8) * 0.22;
         [-1, 1].forEach(side => {
           const pts = [
-            new THREE.Vector3(side * 0.18, yBack, -0.62),
-            new THREE.Vector3(side * width * 0.78, yBack - 0.10, -0.45),
+            new THREE.Vector3(side * 0.18, yBack, -0.62), new THREE.Vector3(side * width * 0.78, yBack - 0.10, -0.45),
             new THREE.Vector3(side * width, (yBack + yFront) * 0.5 - 0.12, 0.08),
             new THREE.Vector3(side * width * 0.68, yFront - 0.05, depth * 0.78),
             new THREE.Vector3(side * (r < 7 ? 0.22 : 0.65), yFront, depth * 0.92)
@@ -1137,21 +1243,18 @@
 
       [-1, 1].forEach(side => {
         const iliacCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.25, -0.95, -0.58),
-          new THREE.Vector3(side * 1.25, -0.45, -0.25),
-          new THREE.Vector3(side * 1.42, -0.82, 0.35),
-          new THREE.Vector3(side * 0.85, -1.55, 0.32),
-          new THREE.Vector3(side * 0.18, -1.58, 0.45)
+          new THREE.Vector3(side * 0.25, -0.95, -0.58), new THREE.Vector3(side * 1.25, -0.45, -0.25),
+          new THREE.Vector3(side * 1.42, -0.82, 0.35), new THREE.Vector3(side * 0.85, -1.55, 0.32), new THREE.Vector3(side * 0.18, -1.58, 0.45)
         ]);
         skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(iliacCurve, 18, 0.11, 8, false), boneMat));
       });
 
-      const diaph = new THREE.Mesh(new THREE.SphereGeometry(1.38, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.38), createFresnelGlassMat(0x94a3b8, 2.0, 0.26));
+      const diaph = new THREE.Mesh(new THREE.SphereGeometry(1.38, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.38), trackedGlassMat(0x94a3b8, 2.0, 0.26));
       diaph.scale.set(1.12, 0.45, 0.72);
       diaph.position.set(0, 1.38, -0.04);
       skeletonGroup.add(diaph);
 
-      const lungMat = createFresnelGlassMat(0x64748b, 2.5, 0.20);
+      const lungMat = trackedGlassMat(0x64748b, 2.5, 0.20);
       [-1, 1].forEach(side => {
         const lung = new THREE.Mesh(new THREE.SphereGeometry(0.74, 20, 16), lungMat);
         lung.scale.set(side === 1 ? 0.84 : 0.96, 1.72, 0.92);
@@ -1159,7 +1262,7 @@
         fallbackLungsGroup.add(lung);
       });
 
-      const kidneyMat = createFresnelGlassMat(0x38bdf8, 1.8, 0.34);
+      const kidneyMat = trackedGlassMat(0x38bdf8, 1.8, 0.34);
       [-1, 1].forEach(side => {
         const k = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), kidneyMat);
         k.scale.set(0.75, 1.38, 0.62);
@@ -1169,17 +1272,14 @@
       });
     }
 
-    // ---- CARDIAC SURGERY ANATOMY (FALLBACK HEART REPLACED AUTOMATICALLY BY REAL NIH CT HEART GLB) ----
+    // ---- CARDIAC, OVERLAP, AND VASCULAR TREES (WITH HEMODYNAMIC FLOW TRACKS) ----
     function buildCardiacAnatomy() {
       heartPulseGroup.position.set(0.26, 3.32, 0.34);
-
       const heartGeom = new THREE.SphereGeometry(0.64, 36, 30);
-      const pos = heartGeom.attributes.position;
-      const v = new THREE.Vector3();
+      const pos = heartGeom.attributes.position, v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i);
-        const ny = v.y / 0.64;
-        const taper = ny < 0 ? (1.0 + ny * 0.56) : (1.0 - ny * 0.12);
+        const ny = v.y / 0.64, taper = ny < 0 ? (1.0 + ny * 0.56) : (1.0 - ny * 0.12);
         v.x *= taper * 0.96; v.z *= taper * 0.84; v.y *= 1.22;
         if (ny < 0) { v.x += (-ny) * (-ny) * 0.28; v.z += (-ny) * 0.12; }
         pos.setXYZ(i, v.x, v.y, v.z);
@@ -1190,11 +1290,7 @@
       fallbackHeartGroup.add(myocardium);
       registerMesh(myocardium, 'heart_chambers', 'cardiac');
 
-      // Always-visible epicardial coronary highlight + valve ring + pericardial halo
-      const valvePlane = new THREE.Mesh(
-        new THREE.TorusGeometry(0.45, 0.036, 12, 32),
-        makeTissueMat(0xfca5a5, { emissive: 0xef4444, emissiveIntensity: 0.55, opacity: 0.82 })
-      );
+      const valvePlane = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.036, 12, 32), makeTissueMat(0xfca5a5, { emissive: 0xef4444, emissiveIntensity: 0.55, opacity: 0.82 }));
       valvePlane.position.set(-0.04, 0.26, 0.06);
       valvePlane.rotation.set(1.18, 0.32, 0.18);
       fallbackHeartGroup.add(valvePlane);
@@ -1204,29 +1300,27 @@
       addTaperedVessel([[0.04, 0.44, 0.36], [0.36, 0.28, 0.30], [0.58, 0.04, 0.08]], 0.030, 0.012, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
       addTaperedVessel([[-0.10, 0.38, 0.34], [-0.42, 0.16, 0.38], [-0.50, -0.22, 0.20]], 0.032, 0.012, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
 
-      const peri = new THREE.Mesh(new THREE.SphereGeometry(0.92, 24, 20), createFresnelGlassMat(0xf87171, 2.2, 0.24));
+      const peri = new THREE.Mesh(new THREE.SphereGeometry(0.92, 24, 20), createFresnelGlassMat(0xf87171, 2.2, 0.24, false));
       peri.scale.set(1.04, 1.18, 0.92);
       heartPulseGroup.add(peri);
       registerMesh(peri, 'pericardium', 'cardiac');
 
-      // Pulmonary Trunk & Ascending Aorta Zone 0A–0B
-      addTaperedVessel([[0.16, 3.60, 0.62], [0.24, 4.08, 0.54], [0.34, 4.38, 0.22]], 0.145, 0.125, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
+      addTaperedVessel([[0.16, 3.60, 0.62], [0.24, 4.08, 0.54], [0.34, 4.38, 0.22]], 0.145, 0.125, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2, flowCount: 10, flowColor: 0xfda4af, flowSpeed: 0.42 });
       addTaperedVessel([[0.34, 4.38, 0.22], [0.82, 4.36, 0.08], [1.14, 4.22, -0.02]], 0.105, 0.072, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
       addTaperedVessel([[0.34, 4.38, 0.22], [-0.36, 4.32, 0.06], [-1.06, 4.18, -0.04]], 0.105, 0.072, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
 
       addTaperedVessel(
         [[0.22, 3.72, 0.30], [0.16, 3.92, 0.34], [0.06, 4.25, 0.34], [-0.06, 4.62, 0.26]],
         0.18, 0.165, COLORS.cardiac, 'aorta_z0ab', 'cardiac', rootGroup,
-        { emissiveIntensity: 0.26, radiusFn: u => 0.162 + Math.exp(-Math.pow((u - 0.14) * 7.0, 2)) * 0.055 }
+        { emissiveIntensity: 0.26, flowCount: 14, flowColor: 0xff8fa3, flowSpeed: 0.52, radiusFn: u => 0.162 + Math.exp(-Math.pow((u - 0.14) * 7.0, 2)) * 0.055 }
       );
     }
 
-    // ---- OVERLAP ZONE ANATOMY (AMBER-GOLD #f59e0b) ----
     function buildOverlapAnatomy() {
-      addTaperedVessel([[-0.06, 4.62, 0.26], [-0.11, 4.88, 0.20], [-0.05, 5.10, 0.10]], 0.165, 0.162, COLORS.overlap, 'aorta_z0c', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
-      addTaperedVessel([[-0.05, 5.10, 0.10], [0.14, 5.22, -0.08], [0.38, 5.06, -0.28], [0.46, 4.76, -0.40]], 0.162, 0.148, COLORS.overlap, 'aorta_z1_2', 'overlap', rootGroup, { emissiveIntensity: 0.34 });
-      addTaperedVessel([[0.46, 4.76, -0.40], [0.42, 4.05, -0.46], [0.32, 3.12, -0.45], [0.22, 2.35, -0.40]], 0.148, 0.140, COLORS.overlap, 'aorta_z3_4', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
-      addTaperedVessel([[0.22, 2.35, -0.40], [0.16, 1.75, -0.34], [0.10, 1.18, -0.28], [0.08, 0.82, -0.24], [0.06, 0.42, -0.22]], 0.140, 0.128, COLORS.overlap, 'aorta_z5_8', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+      addTaperedVessel([[-0.06, 4.62, 0.26], [-0.11, 4.88, 0.20], [-0.05, 5.10, 0.10]], 0.165, 0.162, COLORS.overlap, 'aorta_z0c', 'overlap', rootGroup, { emissiveIntensity: 0.32, flowCount: 8, flowColor: 0xfde68a, flowSpeed: 0.50 });
+      addTaperedVessel([[-0.05, 5.10, 0.10], [0.14, 5.22, -0.08], [0.38, 5.06, -0.28], [0.46, 4.76, -0.40]], 0.162, 0.148, COLORS.overlap, 'aorta_z1_2', 'overlap', rootGroup, { emissiveIntensity: 0.34, flowCount: 16, flowColor: 0xfde68a, flowSpeed: 0.45 });
+      addTaperedVessel([[0.46, 4.76, -0.40], [0.42, 4.05, -0.46], [0.32, 3.12, -0.45], [0.22, 2.35, -0.40]], 0.148, 0.140, COLORS.overlap, 'aorta_z3_4', 'overlap', rootGroup, { emissiveIntensity: 0.32, flowCount: 20, flowColor: 0xfde68a, flowSpeed: 0.38 });
+      addTaperedVessel([[0.22, 2.35, -0.40], [0.16, 1.75, -0.34], [0.10, 1.18, -0.28], [0.08, 0.82, -0.24], [0.06, 0.42, -0.22]], 0.140, 0.128, COLORS.overlap, 'aorta_z5_8', 'overlap', rootGroup, { emissiveIntensity: 0.32, flowCount: 18, flowColor: 0xfde68a, flowSpeed: 0.36 });
 
       addTaperedVessel([[-0.07, 5.07, 0.10], [-0.28, 5.42, 0.06], [-0.44, 5.68, 0.02]], 0.092, 0.078, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
       addTaperedVessel([[0.12, 5.21, -0.06], [0.22, 5.56, -0.04], [0.28, 5.82, -0.02]], 0.074, 0.064, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
@@ -1240,7 +1334,7 @@
         registerMesh(axRing, 'supra_aortic', 'overlap');
       });
 
-      addTaperedVessel([[-0.36, 1.55, -0.16], [-0.32, 2.25, -0.04], [-0.18, 2.95, 0.24]], 0.142, 0.148, COLORS.overlap, 'cavo_atrial_ivc', 'overlap', rootGroup, { emissiveIntensity: 0.34 });
+      addTaperedVessel([[-0.36, 1.55, -0.16], [-0.32, 2.25, -0.04], [-0.18, 2.95, 0.24]], 0.142, 0.148, COLORS.overlap, 'cavo_atrial_ivc', 'overlap', rootGroup, { emissiveIntensity: 0.34, flowCount: 10, flowColor: 0xfde68a, flowSpeed: 0.30 });
 
       [-1, 1].forEach(side => {
         addTaperedVessel([[side * 0.72, -1.78, 0.04], [side * 0.84, -2.28, 0.12], [side * 0.88, -2.68, 0.10]], 0.088, 0.076, COLORS.overlap, 'femoral_access', 'overlap', rootGroup, { emissiveIntensity: 0.42 });
@@ -1252,24 +1346,22 @@
       });
     }
 
-    // ---- VASCULAR ARTERIAL & VENOUS TREES ----
     function buildVascularArterialAnatomy() {
       [-1, 1].forEach(side => {
         const startPt = side === -1 ? [-0.44, 5.68, 0.02] : [0.28, 5.82, -0.02];
         addTaperedVessel(
           [startPt, [side * 0.36, 6.32, 0.05], [side * 0.34, 6.84, 0.04], [side * 0.28, 7.45, 0.02]],
           0.062, 0.044, COLORS.vascular, 'carotid_arteries', 'vascular', rootGroup,
-          { radiusFn: u => (0.062 - 0.018 * u) + Math.exp(-Math.pow((u - 0.56) * 8.0, 2)) * 0.018 }
+          { flowCount: 10, flowColor: 0x7dd3fc, flowSpeed: 0.34, radiusFn: u => (0.062 - 0.018 * u) + Math.exp(-Math.pow((u - 0.56) * 8.0, 2)) * 0.018 }
         );
         addTaperedVessel([[side * 0.34, 6.72, 0.04], [side * 0.44, 7.12, 0.16], [side * 0.42, 7.48, 0.22]], 0.042, 0.020, COLORS.vascular, 'carotid_arteries', 'vascular');
         addTaperedVessel([[side * 0.65, 5.55, -0.14], [side * 0.24, 6.35, -0.22], [side * 0.16, 7.22, -0.20]], 0.032, 0.022, COLORS.vascular, 'carotid_arteries', 'vascular');
       });
 
-      const rightStart = [-0.44, 5.68, 0.02];
-      const leftStart = [0.95, 5.50, -0.10];
+      const rightStart = [-0.44, 5.68, 0.02], leftStart = [0.95, 5.50, -0.10];
       [-1, 1].forEach(side => {
         const st = side === -1 ? rightStart : leftStart;
-        addTaperedVessel([st, [side * 1.38, 5.38, -0.06], [side * 1.92, 5.02, -0.02], [side * 2.38, 3.82, -0.02], [side * 2.62, 2.35, 0.04]], 0.068, 0.046, COLORS.vascular, 'upper_limb', 'vascular');
+        addTaperedVessel([st, [side * 1.38, 5.38, -0.06], [side * 1.92, 5.02, -0.02], [side * 2.38, 3.82, -0.02], [side * 2.62, 2.35, 0.04]], 0.068, 0.046, COLORS.vascular, 'upper_limb', 'vascular', rootGroup, { flowCount: 12, flowColor: 0x7dd3fc, flowSpeed: 0.28 });
         addTaperedVessel([[side * 2.62, 2.35, 0.04], [side * 2.94, 1.05, 0.12], [side * 3.10, -0.28, 0.14], [side * 3.12, -0.68, 0.14]], 0.038, 0.016, COLORS.vascular, 'upper_limb', 'vascular');
         addTaperedVessel([[side * 2.62, 2.35, 0.04], [side * 2.74, 1.02, 0.00], [side * 2.96, -0.28, 0.06], [side * 3.06, -0.68, 0.10]], 0.036, 0.016, COLORS.vascular, 'upper_limb', 'vascular');
       });
@@ -1285,14 +1377,14 @@
         addTaperedVessel([[0.06, 0.48, -0.22], [side * 0.58, side === 1 ? 0.50 : 0.42, -0.26], [side * 1.02, side === 1 ? 0.52 : 0.38, -0.28]], 0.056, 0.036, COLORS.vascular, 'visceral_renal', 'vascular');
       });
 
-      addTaperedVessel([[0.06, 0.42, -0.22], [0.04, -0.35, -0.16], [0.02, -1.08, -0.10]], 0.128, 0.114, COLORS.vascular, 'aorta_z9', 'vascular', rootGroup, { emissiveIntensity: 0.22 });
+      addTaperedVessel([[0.06, 0.42, -0.22], [0.04, -0.35, -0.16], [0.02, -1.08, -0.10]], 0.128, 0.114, COLORS.vascular, 'aorta_z9', 'vascular', rootGroup, { emissiveIntensity: 0.22, flowCount: 14, flowColor: 0x7dd3fc, flowSpeed: 0.34 });
 
       [-1, 1].forEach(side => {
-        addTaperedVessel([[0.02, -1.08, -0.10], [side * 0.42, -1.42, -0.04], [side * 0.72, -1.78, 0.04]], 0.088, 0.074, COLORS.vascular, 'iliac_z10_11', 'vascular');
+        addTaperedVessel([[0.02, -1.08, -0.10], [side * 0.42, -1.42, -0.04], [side * 0.72, -1.78, 0.04]], 0.088, 0.074, COLORS.vascular, 'iliac_z10_11', 'vascular', rootGroup, { flowCount: 8, flowColor: 0x7dd3fc, flowSpeed: 0.30 });
         addTaperedVessel([[side * 0.42, -1.42, -0.04], [side * 0.38, -1.94, -0.18]], 0.048, 0.028, COLORS.vascular, 'iliac_z10_11', 'vascular');
-        addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 0.84, -3.72, 0.04], [side * 0.78, -4.82, -0.12], [side * 0.80, -5.45, -0.10]], 0.068, 0.046, COLORS.vascular, 'lower_limb', 'vascular');
+        addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 0.84, -3.72, 0.04], [side * 0.78, -4.82, -0.12], [side * 0.80, -5.45, -0.10]], 0.068, 0.046, COLORS.vascular, 'lower_limb', 'vascular', rootGroup, { flowCount: 16, flowColor: 0x7dd3fc, flowSpeed: 0.26 });
         addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 1.06, -3.45, -0.04], [side * 1.02, -4.05, -0.12]], 0.044, 0.020, COLORS.vascular, 'lower_limb', 'vascular');
-        addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.90, -6.72, 0.08], [side * 0.86, -8.18, 0.22], [side * 0.84, -8.50, 0.52]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular');
+        addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.90, -6.72, 0.08], [side * 0.86, -8.18, 0.22], [side * 0.84, -8.50, 0.52]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular', rootGroup, { flowCount: 10, flowColor: 0x7dd3fc, flowSpeed: 0.22 });
         addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.72, -6.75, -0.14], [side * 0.74, -8.20, -0.08], [side * 0.78, -8.52, 0.18]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular');
       });
     }
@@ -1302,62 +1394,143 @@
       addTaperedVessel([[-0.22, 3.65, 0.30], [-0.36, 4.45, 0.24], [-0.42, 5.05, 0.18]], 0.125, 0.108, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
       addTaperedVessel([[-0.42, 5.05, 0.18], [-0.56, 5.75, 0.12], [-0.48, 7.25, 0.06]], 0.072, 0.046, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
       addTaperedVessel([[-0.42, 5.05, 0.18], [0.16, 5.32, 0.16], [0.50, 5.82, 0.12], [0.46, 7.25, 0.06]], 0.072, 0.046, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
-      addTaperedVessel([[-0.36, 1.55, -0.16], [-0.32, 0.42, -0.16], [-0.26, -0.95, -0.14]], 0.140, 0.126, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
+      // Venous return flows UPWARD (-0.95 -> 1.55)
+      addTaperedVessel([[-0.26, -0.95, -0.14], [-0.32, 0.42, -0.16], [-0.36, 1.55, -0.16]], 0.126, 0.140, COLORS.venous, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 14, flowColor: 0xa5b4fc, flowSpeed: 0.22 });
       [-1, 1].forEach(side => {
-        addTaperedVessel([[-0.26, -0.95, -0.14], [side * 0.50, -1.55, -0.10], [side * 0.72, -2.35, 0.04], [side * 0.70, -4.75, -0.16], [side * 0.68, -7.95, -0.12]], 0.074, 0.032, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
-        addTaperedVessel([[side * 0.72, -2.35, 0.04], [side * 0.52, -3.75, 0.18], [side * 0.56, -5.45, 0.14], [side * 0.62, -8.05, 0.12]], 0.038, 0.018, 0x818cf8, 'venous_system', 'venous', venousGroup, vOpts);
+        addTaperedVessel([[side * 0.68, -7.95, -0.12], [side * 0.70, -4.75, -0.16], [side * 0.72, -2.35, 0.04], [side * 0.50, -1.55, -0.10], [-0.26, -0.95, -0.14]], 0.032, 0.074, COLORS.venous, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 14, flowColor: 0xa5b4fc, flowSpeed: 0.16 });
+        addTaperedVessel([[side * 0.62, -8.05, 0.12], [side * 0.56, -5.45, 0.14], [side * 0.52, -3.75, 0.18], [side * 0.72, -2.35, 0.04]], 0.018, 0.038, 0x818cf8, 'venous_system', 'venous', venousGroup, vOpts);
       });
     }
 
-    // ---- LIVE 3D PATHOLOGY OVERLAYS (TYPE A, TYPE B, AAA) ----
-    const pathologyMeshes = {};
-    function buildPathologyOverlays() {
-      // 1. Acute Type A Dissection (Cardiac Emergency — Zone 0A–0B glowing crimson-white tear sleeve)
+    // ---- HEMODYNAMIC BLOOD-FLOW PARTICLE SYSTEM ----
+    let flowPoints = null;
+    const flowParticles = [];
+    function buildHemodynamicFlow() {
+      const positions = [];
+      const colors = [];
+      const cObj = new THREE.Color();
+      flowTracks.forEach(tr => {
+        cObj.setHex(tr.colorHex);
+        for (let i = 0; i < tr.count; i++) {
+          const phase = i / tr.count;
+          const pt = tr.curve.getPointAt(phase);
+          positions.push(pt.x, pt.y, pt.z);
+          colors.push(cObj.r, cObj.g, cObj.b);
+          flowParticles.push({ curve: tr.curve, phase, speed: tr.speed, isVenous: tr.isVenous });
+        }
+      });
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+      const mat = new THREE.PointsMaterial({
+        size: 0.16,
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      });
+      flowPoints = new THREE.Points(geom, mat);
+      flowGroup.add(flowPoints);
+    }
+
+    // ---- 6-MODE 3D SURGICAL REPAIR & PATHOLOGY OVERLAYS ----
+    const pathologyGroups = {};
+    function buildSurgicalOverlays() {
+      // 1. Type A Dissection + Bentall Composite Dacron Graft (Cardiac)
+      const gTypeA = new THREE.Group();
       const typeACurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.22, 3.74, 0.30),
-        new THREE.Vector3(0.14, 4.02, 0.35),
-        new THREE.Vector3(0.02, 4.42, 0.32),
-        new THREE.Vector3(-0.08, 4.82, 0.22)
+        new THREE.Vector3(0.22, 3.74, 0.30), new THREE.Vector3(0.14, 4.02, 0.35),
+        new THREE.Vector3(0.02, 4.42, 0.32), new THREE.Vector3(-0.08, 4.82, 0.22)
       ]);
-      const typeAMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(typeACurve, 24, 0.245, 16, false),
-        new THREE.MeshStandardMaterial({ color: 0xff2a55, emissive: 0xff1e42, emissiveIntensity: 0.75, roughness: 0.25, transparent: true, opacity: 0.72, wireframe: false })
-      );
-      typeAMesh.visible = false;
-      pathologyGroup.add(typeAMesh);
-      pathologyMeshes.type_a = typeAMesh;
+      // Ribbed Dacron graft look
+      gTypeA.add(new THREE.Mesh(
+        new THREE.TubeGeometry(typeACurve, 28, 0.235, 16, false),
+        new THREE.MeshStandardMaterial({ color: 0xffe4e6, emissive: 0xff1e42, emissiveIntensity: 0.55, roughness: 0.35, wireframe: true, transparent: true, opacity: 0.88 })
+      ));
+      const valveRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 10, 24), new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.8, roughness: 0.2, emissive: 0xef4444, emissiveIntensity: 0.4 }));
+      valveRing.position.set(0.21, 3.78, 0.31);
+      valveRing.rotation.x = Math.PI / 2.2;
+      gTypeA.add(valveRing);
+      gTypeA.visible = false;
+      pathologyGroup.add(gTypeA);
+      pathologyGroups.type_a = gTypeA;
 
-      // 2. Complicated Type B Dissection + TEVAR Stent-Graft Zone (Overlap — Zones 2–4 amber-gold mesh cage)
-      const typeBCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.36, 5.05, -0.26),
-        new THREE.Vector3(0.46, 4.72, -0.40),
-        new THREE.Vector3(0.42, 4.00, -0.46),
-        new THREE.Vector3(0.32, 3.12, -0.45),
-        new THREE.Vector3(0.24, 2.40, -0.40)
+      // 2. Frozen Elephant Trunk (Cardiac Arch Graft) + Downstream TEVAR Stent-Graft (Vascular)
+      const gTypeB = new THREE.Group();
+      const fetCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.05, 5.08, 0.10), new THREE.Vector3(0.14, 5.22, -0.08),
+        new THREE.Vector3(0.38, 5.06, -0.28), new THREE.Vector3(0.46, 4.76, -0.40)
       ]);
-      const typeBMesh = new THREE.Mesh(
-        new THREE.TubeGeometry(typeBCurve, 28, 0.23, 14, false),
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.85, wireframe: true, transparent: true, opacity: 0.90 })
-      );
-      typeBMesh.visible = false;
-      pathologyGroup.add(typeBMesh);
-      pathologyMeshes.type_b = typeBMesh;
+      gTypeB.add(new THREE.Mesh(
+        new THREE.TubeGeometry(fetCurve, 22, 0.215, 14, false),
+        new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xef4444, emissiveIntensity: 0.45, transparent: true, opacity: 0.72 })
+      ));
+      const tevarCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.46, 4.76, -0.40), new THREE.Vector3(0.42, 4.00, -0.46),
+        new THREE.Vector3(0.32, 3.12, -0.45), new THREE.Vector3(0.23, 2.38, -0.40)
+      ]);
+      gTypeB.add(new THREE.Mesh(
+        new THREE.TubeGeometry(tevarCurve, 24, 0.21, 12, false),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.75, wireframe: true, transparent: true, opacity: 0.92 })
+      ));
+      gTypeB.visible = false;
+      pathologyGroup.add(gTypeB);
+      pathologyGroups.type_b = gTypeB;
 
-      // 3. Infrarenal Abdominal Aortic Aneurysm — AAA (Vascular — Zone 9 fusiform dilation)
+      // 3. Crawford Extent II TAAA + Fenestrated/Branched F-BEVAR (Zones 5–8)
+      const gBevar = new THREE.Group();
+      const taaaCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.22, 2.35, -0.40), new THREE.Vector3(0.15, 1.65, -0.33),
+        new THREE.Vector3(0.10, 1.05, -0.26), new THREE.Vector3(0.06, 0.42, -0.22)
+      ]);
+      const taaaSac = buildTaperedTubeGeometry(taaaCurve, 24, 18, u => 0.14 + Math.sin(u * Math.PI) * 0.22);
+      gBevar.add(new THREE.Mesh(taaaSac, new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.35, transparent: true, opacity: 0.38 })));
+      gBevar.add(new THREE.Mesh(new THREE.TubeGeometry(taaaCurve, 24, 0.17, 12, false), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.75, wireframe: true })));
+      // Renal bridging stents
+      [-1, 1].forEach(side => {
+        const rc = new THREE.CatmullRomCurve3([new THREE.Vector3(0.06, 0.48, -0.22), new THREE.Vector3(side * 0.72, side === 1 ? 0.50 : 0.42, -0.26)]);
+        gBevar.add(new THREE.Mesh(new THREE.TubeGeometry(rc, 12, 0.082, 8, false), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.7, wireframe: true })));
+      });
+      gBevar.visible = false;
+      pathologyGroup.add(gBevar);
+      pathologyGroups.taaa_bevar = gBevar;
+
+      // 4. Infrarenal AAA + Bifurcated EVAR Endograft (Zone 9 -> Zones 10–11)
+      const gAAA = new THREE.Group();
       const aaaCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.06, 0.38, -0.22),
-        new THREE.Vector3(0.05, -0.05, -0.19),
-        new THREE.Vector3(0.04, -0.42, -0.16),
-        new THREE.Vector3(0.02, -1.02, -0.11)
+        new THREE.Vector3(0.06, 0.38, -0.22), new THREE.Vector3(0.05, -0.05, -0.19),
+        new THREE.Vector3(0.04, -0.42, -0.16), new THREE.Vector3(0.02, -1.04, -0.11)
       ]);
-      const aaaGeom = buildTaperedTubeGeometry(aaaCurve, 26, 18, u => 0.13 + Math.sin(u * Math.PI) * 0.24);
-      const aaaMesh = new THREE.Mesh(
-        aaaGeom,
-        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.25, transparent: true, opacity: 0.78 })
-      );
-      aaaMesh.visible = false;
-      pathologyGroup.add(aaaMesh);
-      pathologyMeshes.aaa = aaaMesh;
+      const aaaSac = buildTaperedTubeGeometry(aaaCurve, 26, 18, u => 0.13 + Math.sin(u * Math.PI) * 0.25);
+      gAAA.add(new THREE.Mesh(aaaSac, new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35, transparent: true, opacity: 0.36 })));
+      const evarMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.75, wireframe: true });
+      gAAA.add(new THREE.Mesh(new THREE.TubeGeometry(aaaCurve, 20, 0.15, 12, false), evarMat));
+      [-1, 1].forEach(side => {
+        const limbC = new THREE.CatmullRomCurve3([new THREE.Vector3(0.02, -1.04, -0.11), new THREE.Vector3(side * 0.42, -1.42, -0.04), new THREE.Vector3(side * 0.68, -1.72, 0.03)]);
+        gAAA.add(new THREE.Mesh(new THREE.TubeGeometry(limbC, 14, 0.11, 10, false), evarMat));
+      });
+      gAAA.visible = false;
+      pathologyGroup.add(gAAA);
+      pathologyGroups.aaa = gAAA;
+
+      // 5. Peripheral VA-ECMO Cannulation + Distal Perfusion Cannula (DPC) in Right CFA/SFA
+      const gEcmo = new THREE.Group();
+      const artCan = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.35, -2.75, 0.65), new THREE.Vector3(-0.86, -2.26, 0.16), new THREE.Vector3(-0.62, -1.55, 0.02)
+      ]);
+      const venCan = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.15, -2.85, 0.58), new THREE.Vector3(-0.72, -2.28, 0.06), new THREE.Vector3(-0.34, -0.85, -0.12)
+      ]);
+      const dpcCan = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-1.32, -2.72, 0.62), new THREE.Vector3(-0.94, -2.65, 0.25), new THREE.Vector3(-0.86, -3.25, 0.08)
+      ]);
+      gEcmo.add(new THREE.Mesh(new THREE.TubeGeometry(artCan, 20, 0.068, 12, false), new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 0.65 })));
+      gEcmo.add(new THREE.Mesh(new THREE.TubeGeometry(venCan, 20, 0.075, 12, false), new THREE.MeshStandardMaterial({ color: 0x818cf8, emissive: 0x6366f1, emissiveIntensity: 0.65 })));
+      gEcmo.add(new THREE.Mesh(new THREE.TubeGeometry(dpcCan, 18, 0.042, 10, false), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.85 })));
+      gEcmo.visible = false;
+      pathologyGroup.add(gEcmo);
+      pathologyGroups.ecmo_access = gEcmo;
     }
 
     buildFallbackBody();
@@ -1366,7 +1539,8 @@
     buildOverlapAnatomy();
     buildVascularArterialAnatomy();
     buildVenousAnatomy();
-    buildPathologyOverlays();
+    buildHemodynamicFlow();
+    buildSurgicalOverlays();
 
     // ---- LOAD REAL NIH HuBMAP VISIBLE HUMAN CT-DERIVED .GLB MESHES ----
     let loadedRealCount = 0;
@@ -1381,12 +1555,9 @@
 
     function normalizeAndPlaceGLB(gltfScene, targetHeight, targetCenterVec) {
       const box = new THREE.Box3().setFromObject(gltfScene);
-      const size = new THREE.Vector3();
-      const center = new THREE.Vector3();
-      box.getSize(size);
-      box.getCenter(center);
-      const maxDim = Math.max(size.y, 0.001);
-      const scale = targetHeight / maxDim;
+      const size = new THREE.Vector3(), center = new THREE.Vector3();
+      box.getSize(size); box.getCenter(center);
+      const scale = targetHeight / Math.max(size.y, 0.001);
       gltfScene.scale.setScalar(scale);
       gltfScene.position.set(
         targetCenterVec.x - center.x * scale,
@@ -1403,85 +1574,56 @@
       const loader = new THREE.GLTFLoader();
       loader.setCrossOrigin('anonymous');
 
-      // 1. Real Visible Human Full Body Surface Mesh
-      loader.load(
-        REAL_CT_GLBS.body,
-        (gltf) => {
-          const obj = gltf.scene;
-          const bodyGlass = createFresnelGlassMat(0x7dd3fc, 2.25, 0.56);
-          obj.traverse(child => {
-            if (child.isMesh) {
-              child.material = bodyGlass;
-              child.renderOrder = 2;
-            }
-          });
-          normalizeAndPlaceGLB(obj, 17.5, new THREE.Vector3(0, 0.0, -0.05));
-          realBodyGroup.add(obj);
-          fallbackBodyGroup.visible = false;
-          loadedRealCount++;
-          updateCtBadge();
-        },
-        undefined,
-        () => {
-          if (loadedRealCount === 0) ctBadge.textContent = 'Offline Procedural 3D';
-        }
-      );
+      loader.load(REAL_CT_GLBS.body, (gltf) => {
+        const obj = gltf.scene;
+        const bodyGlass = trackedGlassMat(0x7dd3fc, 2.25, 0.56);
+        obj.traverse(child => {
+          if (child.isMesh) { child.material = bodyGlass; child.renderOrder = 2; }
+        });
+        normalizeAndPlaceGLB(obj, 17.5, new THREE.Vector3(0, 0.0, -0.05));
+        realBodyGroup.add(obj);
+        fallbackBodyGroup.visible = false;
+        loadedRealCount++;
+        updateCtBadge();
+      }, undefined, () => { if (loadedRealCount === 0) ctBadge.textContent = 'Offline Procedural 3D'; });
 
-      // 2. Real Visible Human CT-Derived Heart (with real chambers, valves, coronary & great vessel geometry!)
-      loader.load(
-        REAL_CT_GLBS.heart,
-        (gltf) => {
-          const obj = gltf.scene;
-          obj.traverse(child => {
-            if (child.isMesh) {
-              const nm = (child.name || '').toLowerCase();
-              let sid = 'heart_chambers';
-              let col = 0xc81e1e;
-              if (nm.includes('valve')) { sid = 'heart_valves'; col = 0xfca5a5; }
-              else if (nm.includes('coronary') || nm.includes('cardiac_vein')) { sid = 'coronaries'; col = 0xff5a5f; }
-              else if (nm.includes('pulmonary')) { sid = 'pulmonary_trunk'; col = 0xe11d48; }
-              else if (nm.includes('aorta') || nm.includes('aortic')) { sid = 'aorta_z0ab'; col = 0xef4444; }
-              else if (nm.includes('vena_cava') || nm.includes('cava')) { sid = 'venous_system'; col = 0x4f46e5; }
+      loader.load(REAL_CT_GLBS.heart, (gltf) => {
+        const obj = gltf.scene;
+        obj.traverse(child => {
+          if (child.isMesh) {
+            const nm = (child.name || '').toLowerCase();
+            let sid = 'heart_chambers', col = 0xc81e1e;
+            if (nm.includes('valve')) { sid = 'heart_valves'; col = 0xfca5a5; }
+            else if (nm.includes('coronary') || nm.includes('cardiac_vein')) { sid = 'coronaries'; col = 0xff5a5f; }
+            else if (nm.includes('pulmonary')) { sid = 'pulmonary_trunk'; col = 0xe11d48; }
+            else if (nm.includes('aorta') || nm.includes('aortic')) { sid = 'aorta_z0ab'; col = 0xef4444; }
+            else if (nm.includes('vena_cava') || nm.includes('cava')) { sid = 'venous_system'; col = 0x4f46e5; }
+            child.material = makeTissueMat(col, { emissiveIntensity: 0.20, roughness: 0.26, bumpScale: 0.014 });
+            registerMesh(child, sid, sid === 'venous_system' ? 'venous' : 'cardiac');
+          }
+        });
+        normalizeAndPlaceGLB(obj, 1.82, new THREE.Vector3(0.0, 0.05, 0.02));
+        realHeartGroup.add(obj);
+        fallbackHeartGroup.visible = false;
+        loadedRealCount++;
+        updateCtBadge();
+        applyVisualMaterials();
+      }, undefined, () => {});
 
-              child.material = makeTissueMat(col, { emissiveIntensity: 0.20, roughness: 0.26, bumpScale: 0.014 });
-              registerMesh(child, sid, sid === 'venous_system' ? 'venous' : 'cardiac');
-            }
-          });
-          normalizeAndPlaceGLB(obj, 1.82, new THREE.Vector3(0.0, 0.05, 0.02));
-          realHeartGroup.add(obj);
-          fallbackHeartGroup.visible = false;
-          loadedRealCount++;
-          updateCtBadge();
-          applyVisualMaterials();
-        },
-        undefined,
-        () => {}
-      );
-
-      // 3. Real Visible Human CT-Derived Lungs & Airways
-      loader.load(
-        REAL_CT_GLBS.lungs,
-        (gltf) => {
-          const obj = gltf.scene;
-          const lungGlass = createFresnelGlassMat(0x94a3b8, 2.4, 0.24);
-          obj.traverse(child => {
-            if (child.isMesh) {
-              child.material = lungGlass;
-            }
-          });
-          normalizeAndPlaceGLB(obj, 3.25, new THREE.Vector3(0.0, 3.72, -0.05));
-          realLungsGroup.add(obj);
-          fallbackLungsGroup.visible = false;
-          loadedRealCount++;
-          updateCtBadge();
-        },
-        undefined,
-        () => {}
-      );
+      loader.load(REAL_CT_GLBS.lungs, (gltf) => {
+        const obj = gltf.scene;
+        const lungGlass = trackedGlassMat(0x94a3b8, 2.4, 0.24);
+        obj.traverse(child => { if (child.isMesh) child.material = lungGlass; });
+        normalizeAndPlaceGLB(obj, 3.25, new THREE.Vector3(0.0, 3.72, -0.05));
+        realLungsGroup.add(obj);
+        fallbackLungsGroup.visible = false;
+        loadedRealCount++;
+        updateCtBadge();
+      }, undefined, () => {});
     }
     loadRealVisibleHumanGLBs();
 
-    // Custom .GLB local upload handler
+    // Custom .GLB drop-in loader
     const glbInput = document.getElementById('glb-file-input');
     if (glbInput) {
       glbInput.addEventListener('change', (e) => {
@@ -1497,10 +1639,7 @@
           bodyGroup.visible = false;
           URL.revokeObjectURL(url);
           showToast('Loaded custom 3D GLB: ' + file.name);
-        }, undefined, () => {
-          URL.revokeObjectURL(url);
-          showToast('Could not parse that GLB file');
-        });
+        }, undefined, () => { URL.revokeObjectURL(url); showToast('Could not parse that GLB file'); });
       });
     }
 
@@ -1522,10 +1661,7 @@
       el.type = 'button';
       el.className = `zone-label ${zm.cls}`;
       el.textContent = zm.code;
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        selectStructure(zm.id, true);
-      });
+      el.addEventListener('click', (e) => { e.stopPropagation(); selectStructure(zm.id, true); });
       labelsLayer.appendChild(el);
       return { ...zm, el };
     });
@@ -1539,26 +1675,20 @@
       arch:    { target: new THREE.Vector3(0.18, 4.35, -0.1), theta: 0.65, phi: 1.38, radius: 6.0 },
       taaa:    { target: new THREE.Vector3(0.05, 0.75, -0.1), theta: 0.40, phi: 1.48, radius: 7.2 },
       carotid: { target: new THREE.Vector3(0.0, 5.85, 0.0),  theta: 0.20, phi: 1.45, radius: 7.4 },
-      limbs:   { target: new THREE.Vector3(0.0, -4.1, 0.0),  theta: 0.18, phi: 1.46, radius: 11.8 }
+      limbs:   { target: new THREE.Vector3(0.0, -3.4, 0.0),  theta: 0.18, phi: 1.46, radius: 10.5 }
     };
 
     const camState = {
-      target: CAMERA_PRESETS.full.target.clone(),
-      goalTarget: CAMERA_PRESETS.full.target.clone(),
-      theta: CAMERA_PRESETS.full.theta,
-      goalTheta: CAMERA_PRESETS.full.theta,
-      phi: CAMERA_PRESETS.full.phi,
-      goalPhi: CAMERA_PRESETS.full.phi,
-      radius: CAMERA_PRESETS.full.radius,
-      goalRadius: CAMERA_PRESETS.full.radius
+      target: CAMERA_PRESETS.full.target.clone(), goalTarget: CAMERA_PRESETS.full.target.clone(),
+      theta: CAMERA_PRESETS.full.theta, goalTheta: CAMERA_PRESETS.full.theta,
+      phi: CAMERA_PRESETS.full.phi, goalPhi: CAMERA_PRESETS.full.phi,
+      radius: CAMERA_PRESETS.full.radius, goalRadius: CAMERA_PRESETS.full.radius
     };
 
     function flyToPreset(key) {
       const p = CAMERA_PRESETS[key] || CAMERA_PRESETS.full;
       camState.goalTarget.copy(p.target);
-      camState.goalTheta = p.theta;
-      camState.goalPhi = p.phi;
-      camState.goalRadius = p.radius;
+      camState.goalTheta = p.theta; camState.goalPhi = p.phi; camState.goalRadius = p.radius;
       document.querySelectorAll('.cam-btn').forEach(btn => {
         const active = btn.dataset.cam === key;
         btn.classList.toggle('bg-slate-700', active);
@@ -1571,16 +1701,13 @@
 
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     canvas.addEventListener('pointerdown', (e) => {
-      isDragging = true;
-      isPanning = (e.button === 2 || e.shiftKey);
-      pointerDownPos = { x: e.clientX, y: e.clientY };
-      lastPointer = { x: e.clientX, y: e.clientY };
+      isDragging = true; isPanning = (e.button === 2 || e.shiftKey);
+      pointerDownPos = { x: e.clientX, y: e.clientY }; lastPointer = { x: e.clientX, y: e.clientY };
       canvas.setPointerCapture(e.pointerId);
     });
     canvas.addEventListener('pointermove', (e) => {
       if (isDragging) {
-        const dx = e.clientX - lastPointer.x;
-        const dy = e.clientY - lastPointer.y;
+        const dx = e.clientX - lastPointer.x, dy = e.clientY - lastPointer.y;
         lastPointer = { x: e.clientX, y: e.clientY };
         if (isPanning) {
           const panSpeed = camState.radius * 0.0014;
@@ -1599,8 +1726,7 @@
     });
     canvas.addEventListener('pointerup', (e) => {
       const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      isDragging = false;
-      isPanning = false;
+      isDragging = false; isPanning = false;
       if (moveDist < 6) handleClick(e);
     });
     canvas.addEventListener('pointerleave', () => { isDragging = false; hideTooltip(); });
@@ -1631,12 +1757,16 @@
       hoveredId: null,
       activeFilter: 'all',
       activePathology: 'none',
+      activeTheme: 'cinematic',
       activeTab: 'inspector',
       procFilter: 'all',
       procSearch: '',
+      triageAnswers: {},
+      tourIndex: 0,
       showBody: true,
       showSkeleton: true,
       showVeins: true,
+      showFlow: true,
       showZones: true,
       heartbeat: true,
       autoRotate: false
@@ -1644,10 +1774,7 @@
 
     function isEffectivelyVisible(obj) {
       let cur = obj;
-      while (cur) {
-        if (!cur.visible) return false;
-        cur = cur.parent;
-      }
+      while (cur) { if (!cur.visible) return false; cur = cur.parent; }
       return true;
     }
 
@@ -1663,10 +1790,7 @@
 
     function hideTooltip() {
       tooltip.classList.add('hidden');
-      if (appState.hoveredId !== null) {
-        appState.hoveredId = null;
-        applyVisualMaterials();
-      }
+      if (appState.hoveredId !== null) { appState.hoveredId = null; applyVisualMaterials(); }
     }
 
     function handleHover(e) {
@@ -1681,10 +1805,7 @@
         ttDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}`;
         ttTitle.textContent = d.name;
         ttSub.textContent = d.badge;
-        if (appState.hoveredId !== hitId) {
-          appState.hoveredId = hitId;
-          applyVisualMaterials();
-        }
+        if (appState.hoveredId !== hitId) { appState.hoveredId = hitId; applyVisualMaterials(); }
       } else {
         canvas.style.cursor = 'grab';
         hideTooltip();
@@ -1705,26 +1826,28 @@
       renderPanel();
     }
 
-    function setPathology(key) {
+    function setPathology(key, silent = false) {
       appState.activePathology = key;
-      Object.keys(pathologyMeshes).forEach(k => {
-        pathologyMeshes[k].visible = (k === key);
-      });
+      Object.keys(pathologyGroups).forEach(k => { pathologyGroups[k].visible = (k === key); });
       document.querySelectorAll('.path-btn').forEach(btn => {
         const active = btn.dataset.path === key;
         btn.classList.toggle('bg-slate-700', active);
         btn.classList.toggle('text-white', active);
       });
-      if (key === 'type_a') { selectStructure('aorta_z0ab', true); showToast('Type A Dissection: Emergency Cardiac Surgery'); }
-      else if (key === 'type_b') { selectStructure('aorta_z3_4', true); showToast('Type B Dissection: Overlap Zone (TEVAR / FET)'); }
-      else if (key === 'aaa') { selectStructure('aorta_z9', true); showToast('Infrarenal AAA: Vascular Surgery (EVAR / Open)'); }
+      if (silent) return;
+      if (key === 'type_a') { selectStructure('aorta_z0ab', true); showToast('Type A Dissection + Bentall Dacron Root Graft (Cardiac)'); }
+      else if (key === 'type_b') { selectStructure('aorta_z1_2', true); showToast('Cardiac FET Arch Graft + Vascular TEVAR Stent-Graft (Overlap)'); }
+      else if (key === 'taaa_bevar') { selectStructure('aorta_z5_8', true); showToast('Crawford Extent II TAAA + Fenestrated F-BEVAR (Overlap)'); }
+      else if (key === 'aaa') { selectStructure('aorta_z9', true); showToast('Infrarenal AAA + Bifurcated EVAR Endograft (Vascular)'); }
+      else if (key === 'ecmo_access') { selectStructure('femoral_access', true); showToast('VA-ECMO Femoral Cannulas + Distal Perfusion Cannula (Overlap)'); }
     }
 
     function applyVisualMaterials() {
       const filter = appState.activeFilter;
+      const isAngio = appState.activeTheme === 'angio';
       interactiveMeshes.forEach(mesh => {
         if (!mesh.material || mesh.material.isShaderMaterial) return;
-        const { structureId, specialty, baseEmissiveIntensity, baseOpacity } = mesh.userData;
+        const { structureId, specialty, baseColor, baseEmissiveIntensity, baseOpacity } = mesh.userData;
         const isVascularGroup = (specialty === 'vascular' || specialty === 'venous');
         let matchesFilter = true;
         if (filter === 'cardiac') matchesFilter = (specialty === 'cardiac');
@@ -1733,6 +1856,12 @@
 
         const isSelected = (structureId === appState.selectedId);
         const isHovered = (structureId === appState.hoveredId);
+
+        if (isAngio && !isSelected && !isHovered && filter === 'all') {
+          mesh.material.color.setHex(specialty === 'overlap' ? 0xfbbf24 : specialty === 'cardiac' ? 0xfca5a5 : 0xbae6fd);
+        } else {
+          mesh.material.color.setHex(baseColor);
+        }
 
         if (isSelected) {
           mesh.material.opacity = Math.min(1.0, Math.max(0.96, baseOpacity));
@@ -1745,13 +1874,13 @@
           mesh.material.emissiveIntensity = 0.02;
         } else {
           mesh.material.opacity = baseOpacity;
-          mesh.material.emissiveIntensity = (filter === 'overlap' && specialty === 'overlap') ? 0.50 : baseEmissiveIntensity;
+          mesh.material.emissiveIntensity = (filter === 'overlap' && specialty === 'overlap') ? 0.52 : (isAngio ? 0.35 : baseEmissiveIntensity);
         }
       });
     }
 
     // =========================================================================
-    // 6. SIDE PANEL RENDERING (4 INTERACTIVE TABS)
+    // 6. SIDE PANEL RENDERING (5 INTERACTIVE TABS)
     // =========================================================================
     const panelBody = document.getElementById('panel-body');
 
@@ -1777,6 +1906,7 @@
       updateTabButtons();
       if (appState.activeTab === 'inspector') renderInspectorTab();
       else if (appState.activeTab === 'overlap') renderOverlapTab();
+      else if (appState.activeTab === 'triage') renderTriageTab();
       else if (appState.activeTab === 'procedures') renderProceduresTab();
       else renderGovernanceTab();
     }
@@ -1800,15 +1930,9 @@
             <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">Decision Split</span>
           </div>
           <div class="space-y-2 text-xs leading-relaxed">
-            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
-              <span class="font-bold text-red-300">Open Surgical:</span> <span class="text-slate-200">${d.overlapRule.open}</span>
-            </div>
-            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
-              <span class="font-bold text-sky-300">Endovascular / Hybrid:</span> <span class="text-slate-200">${d.overlapRule.endo}</span>
-            </div>
-            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
-              <span class="font-bold text-amber-300">Joint Team Rule:</span> <span class="text-slate-200">${d.overlapRule.joint}</span>
-            </div>
+            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800"><span class="font-bold text-red-300">Open Surgical:</span> <span class="text-slate-200">${d.overlapRule.open}</span></div>
+            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800"><span class="font-bold text-sky-300">Endovascular / Hybrid:</span> <span class="text-slate-200">${d.overlapRule.endo}</span></div>
+            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800"><span class="font-bold text-amber-300">Joint Team Rule:</span> <span class="text-slate-200">${d.overlapRule.joint}</span></div>
           </div>
         </div>
       ` : '';
@@ -1864,7 +1988,7 @@
           <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
             <h2 class="text-sm font-bold text-amber-300">The Overlap Zone: Who Handles What?</h2>
             <p class="text-xs text-slate-300 mt-1 leading-relaxed">
-              Modern guidelines (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9860464/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2022 ACC/AHA</a>, <a href="https://secce.es/en/eacts-sts-2024-guidelines-for-the-aortic-organ-innovations-and-key-points/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2024 EACTS/STS</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/41448425/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2026 ESVS</a>) treat the aorta as the "24th organ" managed by a Multidisciplinary Aortic Team. Click any scenario below to fly the 3D model to that site.
+              Modern guidelines (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9860464/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2022 ACC/AHA</a>, <a href="https://secce.es/en/eacts-sts-2024-guidelines-for-the-aortic-organ-innovations-and-key-points/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2024 EACTS/STS</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/41448425/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2026 ESVS</a>) treat the aorta as the "24th organ" managed by a Multidisciplinary Aortic Team. Click any scenario to inspect its 3D surgical repair.
             </p>
           </div>
           <div class="space-y-2.5">
@@ -1875,7 +1999,7 @@
                     <div class="text-xs font-bold text-white">${sc.title}</div>
                     <span class="inline-block mt-0.5 text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">${sc.zone}</span>
                   </div>
-                  <button type="button" data-sc-target="${sc.targetId}" data-sc-cam="${sc.camera}" data-sc-path="${sc.pathology || 'none'}" class="fly-sc-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 transition">Show in 3D</button>
+                  <button type="button" data-sc-target="${sc.targetId}" data-sc-cam="${sc.camera}" data-sc-path="${sc.pathology || 'none'}" class="fly-sc-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 transition">Show 3D</button>
                 </div>
                 <div class="space-y-1.5 text-[11px] leading-relaxed">
                   <div><span class="font-semibold text-red-300">Open:</span> <span class="text-slate-300">${sc.open}</span></div>
@@ -1895,11 +2019,70 @@
         btn.addEventListener('click', () => {
           appState.activeFilter = 'overlap';
           updateFilterButtons();
-          setPathology(btn.dataset.scPath);
+          setPathology(btn.dataset.scPath, true);
           appState.selectedId = btn.dataset.scTarget;
           applyVisualMaterials();
           flyToPreset(btn.dataset.scCam);
-          showToast('Focused 3D view on overlap zone');
+          showToast('Focused 3D view on overlap zone & repair');
+        });
+      });
+    }
+
+    function renderTriageTab() {
+      const answeredCount = Object.keys(appState.triageAnswers).length;
+      const correctCount = TRIAGE_CASES.filter(c => appState.triageAnswers[c.id] === c.answer).length;
+
+      panelBody.innerHTML = `
+        <div class="space-y-3">
+          <div class="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 flex items-center justify-between gap-2">
+            <div>
+              <h2 class="text-sm font-bold text-white">Who Do You Call? Case Router</h2>
+              <p class="text-[11px] text-slate-300 mt-0.5">Test surgical specialty routing on 5 real-world clinical cases.</p>
+            </div>
+            <div class="text-right shrink-0">
+              <div class="text-sm font-extrabold text-amber-300">${correctCount}/${TRIAGE_CASES.length}</div>
+              <div class="text-[10px] text-slate-400">${answeredCount} answered</div>
+            </div>
+          </div>
+
+          <div class="space-y-3">
+            ${TRIAGE_CASES.map((c, idx) => {
+              const userPick = appState.triageAnswers[c.id];
+              const isCorrect = userPick === c.answer;
+              return `
+                <div class="p-3 rounded-xl bg-slate-900/90 border ${userPick ? (isCorrect ? 'border-emerald-500/50' : 'border-red-500/50') : 'border-slate-800'} space-y-2.5">
+                  <div class="text-xs text-slate-100 leading-relaxed"><span class="font-bold text-amber-300">Case ${idx + 1}:</span> ${c.vignette}</div>
+                  <div class="grid grid-cols-3 gap-1.5">
+                    <button type="button" data-cid="${c.id}" data-pick="cardiac" class="triage-opt-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${userPick === 'cardiac' ? 'bg-red-500/30 border-red-400 text-white' : 'bg-slate-950 border-slate-700 text-red-300 hover:bg-red-500/15'}">Cardiac</button>
+                    <button type="button" data-cid="${c.id}" data-pick="joint" class="triage-opt-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${userPick === 'joint' ? 'bg-amber-500/30 border-amber-400 text-white' : 'bg-slate-950 border-slate-700 text-amber-300 hover:bg-amber-500/15'}">Joint Team</button>
+                    <button type="button" data-cid="${c.id}" data-pick="vascular" class="triage-opt-btn py-1.5 px-2 rounded-lg text-[11px] font-semibold border transition ${userPick === 'vascular' ? 'bg-sky-500/30 border-sky-400 text-white' : 'bg-slate-950 border-slate-700 text-sky-300 hover:bg-sky-500/15'}">Vascular</button>
+                  </div>
+                  ${userPick ? `
+                    <div class="p-2.5 rounded-lg text-[11px] leading-relaxed ${isCorrect ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-200' : 'bg-red-500/10 border border-red-500/30 text-red-200'}">
+                      <div class="font-bold">${isCorrect ? '✓ Spot on — ' : '✕ Best Call: '}${c.verdict}</div>
+                      <p class="text-slate-300 mt-1">${c.rationale}</p>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+      panelBody.querySelectorAll('.triage-opt-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const cid = btn.dataset.cid;
+          const pick = btn.dataset.pick;
+          const cObj = TRIAGE_CASES.find(x => x.id === cid);
+          appState.triageAnswers[cid] = pick;
+          if (cObj) {
+            appState.selectedId = cObj.targetId;
+            setPathology(cObj.pathology, true);
+            flyToPreset(cObj.camera);
+            applyVisualMaterials();
+          }
+          renderTriageTab();
         });
       });
     }
@@ -1980,10 +2163,7 @@
         });
       }
       panelBody.querySelectorAll('.pf-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          appState.procFilter = btn.dataset.pf;
-          renderProceduresTab();
-        });
+        btn.addEventListener('click', () => { appState.procFilter = btn.dataset.pf; renderProceduresTab(); });
       });
     }
 
@@ -2026,7 +2206,7 @@
     }
 
     // =========================================================================
-    // 7. UI EVENT BINDINGS
+    // 7. UI EVENT BINDINGS (THEMES, CT SLICE, TOUR, FILTERS, LAYERS, SNAPSHOT)
     // =========================================================================
     function showToast(msg) {
       const toast = document.getElementById('toast');
@@ -2035,6 +2215,72 @@
       clearTimeout(toast._t);
       toast._t = setTimeout(() => toast.classList.add('hidden'), 2600);
     }
+
+    // Render Studio Theme Switcher (Cinematic CT / X-Ray Angio / Light Slide)
+    const themeSel = document.getElementById('render-theme-select');
+    if (themeSel) {
+      themeSel.addEventListener('change', (e) => {
+        appState.activeTheme = e.target.value;
+        canvasWrap.classList.remove('theme-light', 'theme-angio');
+        if (appState.activeTheme === 'light') {
+          canvasWrap.classList.add('theme-light');
+          gridHelper.visible = false;
+        } else if (appState.activeTheme === 'angio') {
+          canvasWrap.classList.add('theme-angio');
+          gridHelper.visible = true;
+        } else {
+          gridHelper.visible = true;
+        }
+        applyVisualMaterials();
+      });
+    }
+
+    // Axial CT Cutaway Slider
+    const ctSlider = document.getElementById('ct-slice-slider');
+    const ctReadout = document.getElementById('ct-slice-readout');
+    if (ctSlider) {
+      ctSlider.addEventListener('input', (e) => {
+        const y = parseFloat(e.target.value);
+        axialClipPlane.constant = y;
+        clippableGlassMats.forEach(m => { m.uniforms.uClipY.value = y; });
+        ctRingMesh.position.y = y;
+        ctRingMesh.visible = (y < 8.75);
+        let label = 'Full Body';
+        if (y < 8.75 && y >= 5.5) label = 'Neck / Carotid';
+        else if (y < 5.5 && y >= 4.2) label = 'Aortic Arch (T4)';
+        else if (y < 4.2 && y >= 2.2) label = 'Heart / DTA';
+        else if (y < 2.2 && y >= 0.8) label = 'T12 Diaphragm';
+        else if (y < 0.8 && y >= -0.8) label = 'Renal / Zone 9';
+        else if (y < -0.8 && y >= -2.8) label = 'Iliac / CFA';
+        else if (y < -2.8) label = 'Lower Limbs';
+        ctReadout.textContent = label;
+      });
+    }
+
+    // Guided Keynote Presentation Tour
+    function applyTourStop(idx) {
+      appState.tourIndex = (idx + TOUR_STOPS.length) % TOUR_STOPS.length;
+      const stop = TOUR_STOPS[appState.tourIndex];
+      document.getElementById('tour-title').textContent = stop.title;
+      document.getElementById('tour-caption').textContent = stop.caption;
+      appState.activeFilter = stop.filter;
+      updateFilterButtons();
+      setPathology(stop.path, true);
+      appState.selectedId = stop.target;
+      applyVisualMaterials();
+      flyToPreset(stop.cam);
+    }
+    document.getElementById('tour-prev').addEventListener('click', () => applyTourStop(appState.tourIndex - 1));
+    document.getElementById('tour-next').addEventListener('click', () => applyTourStop(appState.tourIndex + 1));
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+      if (document.body.classList.contains('presentation-mode')) {
+        if (e.key === 'ArrowRight') applyTourStop(appState.tourIndex + 1);
+        else if (e.key === 'ArrowLeft') applyTourStop(appState.tourIndex - 1);
+        else if (e.key === 'Escape') togglePresentation();
+      }
+    });
 
     function updateFilterButtons() {
       document.querySelectorAll('.filter-btn').forEach(btn => {
@@ -2067,10 +2313,7 @@
     });
 
     document.querySelectorAll('.panel-tab').forEach(btn => {
-      btn.addEventListener('click', () => {
-        appState.activeTab = btn.dataset.tab;
-        renderPanel();
-      });
+      btn.addEventListener('click', () => { appState.activeTab = btn.dataset.tab; renderPanel(); });
     });
 
     function bindLayerToggle(id, stateKey, onLabel, offLabel, activeColorClass, cb) {
@@ -2087,6 +2330,7 @@
     bindLayerToggle('tog-body', 'showBody', 'Body Shell: ON', 'Body Shell: OFF', 'text-sky-300', on => { bodyGroup.visible = on; });
     bindLayerToggle('tog-skeleton', 'showSkeleton', 'Skeleton & Organs: ON', 'Skeleton & Organs: OFF', 'text-slate-200', on => { skeletonGroup.visible = on; });
     bindLayerToggle('tog-veins', 'showVeins', 'Venous Tree: ON', 'Venous Tree: OFF', 'text-indigo-300', on => { venousGroup.visible = on; });
+    bindLayerToggle('tog-flow', 'showFlow', 'Blood Flow: ON', 'Blood Flow: OFF', 'text-emerald-300', on => { flowGroup.visible = on; });
     bindLayerToggle('tog-zones', 'showZones', 'Ishimaru Z0–11: ON', 'Ishimaru Z0–11: OFF', 'text-amber-300', on => { labelsLayer.style.display = on ? 'block' : 'none'; });
     bindLayerToggle('tog-pulse', 'heartbeat', 'Heartbeat: ON', 'Heartbeat: OFF', 'text-red-300');
     bindLayerToggle('tog-rotate', 'autoRotate', 'Auto-Rotate: ON', 'Auto-Rotate: OFF', 'text-emerald-300');
@@ -2094,7 +2338,9 @@
     const btnPresent = document.getElementById('btn-present');
     const presExitBtn = document.getElementById('pres-exit-btn');
     function togglePresentation() {
+      const entering = !document.body.classList.contains('presentation-mode');
       document.body.classList.toggle('presentation-mode');
+      if (entering) applyTourStop(0);
       setTimeout(resizeViewport, 50);
     }
     btnPresent.addEventListener('click', togglePresentation);
@@ -2102,12 +2348,10 @@
 
     const sidePanel = document.getElementById('side-panel');
     document.getElementById('btn-mobile-panel').addEventListener('click', () => {
-      sidePanel.classList.toggle('hidden');
-      sidePanel.classList.toggle('flex');
+      sidePanel.classList.toggle('hidden'); sidePanel.classList.toggle('flex');
     });
     document.getElementById('btn-close-mobile').addEventListener('click', () => {
-      sidePanel.classList.add('hidden');
-      sidePanel.classList.remove('flex');
+      sidePanel.classList.add('hidden'); sidePanel.classList.remove('flex');
     });
 
     document.getElementById('btn-snapshot').addEventListener('click', () => {
@@ -2116,10 +2360,8 @@
         const url = renderer.domElement.toDataURL('image/png');
         const a = document.createElement('a');
         a.href = url;
-        a.download = 'cardiovasc-3d-ultimate-snapshot.png';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        a.download = 'cardiovasc-3d-pro-snapshot.png';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
         showToast('Saved 3D PNG snapshot for your slides');
       } catch (err) {
         showToast('Snapshot export unavailable in this browser');
@@ -2127,7 +2369,7 @@
     });
 
     // =========================================================================
-    // 8. RESIZE & ANIMATION LOOP
+    // 8. RESIZE & ANIMATION LOOP (HEARTBEAT + HEMODYNAMIC FLOW + LABELS)
     // =========================================================================
     function resizeViewport() {
       const w = canvasWrap.clientWidth || window.innerWidth;
@@ -2141,14 +2383,14 @@
 
     const clock = new THREE.Clock();
     const tmpVec = new THREE.Vector3();
+    const ptTmp = new THREE.Vector3();
 
     function animate() {
       requestAnimationFrame(animate);
-      const t = clock.getElapsedTime();
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
 
-      if (appState.autoRotate && !isDragging) {
-        camState.goalTheta += 0.0045;
-      }
+      if (appState.autoRotate && !isDragging) camState.goalTheta += 0.0045;
 
       const lerpAmt = 0.085;
       camState.theta += (camState.goalTheta - camState.theta) * lerpAmt;
@@ -2163,6 +2405,7 @@
       );
       camera.lookAt(camState.target);
 
+      // Physiological cardiac systole/diastole beat
       if (appState.heartbeat) {
         const beat = Math.pow(Math.max(0, Math.sin(t * 3.55)), 8) * 0.048 +
                      Math.pow(Math.max(0, Math.sin(t * 3.55 - 0.55)), 12) * 0.024;
@@ -2171,27 +2414,33 @@
         heartPulseGroup.scale.set(1, 1, 1);
       }
 
-      // Pulse active pathology overlay
-      if (appState.activePathology !== 'none' && pathologyMeshes[appState.activePathology]) {
-        const pm = pathologyMeshes[appState.activePathology];
-        pm.material.emissiveIntensity = 0.55 + 0.35 * Math.sin(t * 4.5);
+      // Live hemodynamic blood-flow particles along arterial & venous trees
+      if (appState.showFlow && flowPoints) {
+        const posAttr = flowPoints.geometry.attributes.position;
+        for (let i = 0; i < flowParticles.length; i++) {
+          const fp = flowParticles[i];
+          if (fp.isVenous && !appState.showVeins) {
+            posAttr.setXYZ(i, 9999, 9999, 9999);
+            continue;
+          }
+          fp.phase = (fp.phase + fp.speed * dt) % 1.0;
+          fp.curve.getPointAt(fp.phase, ptTmp);
+          posAttr.setXYZ(i, ptTmp.x, ptTmp.y, ptTmp.z);
+        }
+        posAttr.needsUpdate = true;
       }
 
       renderer.render(scene, camera);
 
       if (appState.showZones) {
-        const w = canvasWrap.clientWidth;
-        const h = canvasWrap.clientHeight;
+        const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
         zoneLabelEls.forEach(z => {
           tmpVec.copy(z.pos).project(camera);
           if (tmpVec.z > 1) {
-            z.el.style.opacity = '0';
-            z.el.style.pointerEvents = 'none';
+            z.el.style.opacity = '0'; z.el.style.pointerEvents = 'none';
           } else {
-            const x = (tmpVec.x * 0.5 + 0.5) * w;
-            const y = (-tmpVec.y * 0.5 + 0.5) * h;
-            z.el.style.left = x + 'px';
-            z.el.style.top = y + 'px';
+            z.el.style.left = (tmpVec.x * 0.5 + 0.5) * w + 'px';
+            z.el.style.top = (-tmpVec.y * 0.5 + 0.5) * h + 'px';
             const isSel = z.id === appState.selectedId;
             z.el.style.opacity = isSel ? '1' : '0.88';
             z.el.style.boxShadow = isSel ? '0 0 0 2px #ffffff, 0 4px 12px rgba(0,0,0,0.6)' : '0 2px 6px rgba(0,0,0,0.45)';
@@ -2208,4 +2457,3 @@
   </script>
 </body>
 </html>
-```
