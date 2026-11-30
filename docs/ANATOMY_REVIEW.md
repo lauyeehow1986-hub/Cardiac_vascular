@@ -94,7 +94,7 @@ Every interactive mesh was enumerated in the browser and its colour checked agai
 | P2 | Done: female (VH_F) reference body: her own NIH models and coronary tree, with the male-authored vessel network warped onto her (thin-plate spline, `js/warp-female.js`) | ✔ |
 | P3 | Done: split into `css/`, `js/data.js`, `js/anatomy-paths.js`, `js/app.js`; keyboard navigation, live announcements, ARIA state, focus styles, reduced motion | ✔ |
 | P3 | Done: clinical disclaimer dialog + persistent footer with content-reviewed date | ✔ |
-| P2 | **Blocked:** CT-derived limb/iliac lumen meshes (see §7) | — |
+| P2 | Done: limb + iliac arteries and veins from Z-Anatomy / BodyParts3D (CC BY-SA), registered to the NIH bodies (see §7) | ✔ |
 | P3 | Optional: replace the custom orbit controller with `OrbitControls` (current controller works and is keyboard-accessible) | S |
 
 ## 5. Coronary toolkit notes
@@ -112,22 +112,41 @@ Every interactive mesh was enumerated in the browser and its colour checked agai
 * **Validation.** CI runs the containment test on her body too. With the NIH models, 0 of 4,657 vessel points are outside her skin; offline, 0 of 3,419. Coronary picking is 9/9.
 * **Dominance.** The HRA labels her PDA and posterolateral branch as circumflex branches, i.e. left-dominant naming. In the mesh, the PDA is not visibly continuous with the circumflex, so the app says "per HRA label". The dominance variants are drawn only on the male model.
 
-## 7. CT-derived limb and iliac vessels: blocked
-* **TotalSegmentator.** It segments the iliac arteries but has no femoral, popliteal or tibial classes.
-* **Registration.** Any segmentation would also need a whole-body CT and registration into the VH frame, for example with the same thin-plate-spline method used for the female body.
-* **Other datasets.** The Vascular Model Repository (non-commercial licence) and BodyParts3D (share-alike licence) have peripheral arteries but come from different bodies, and they carry licence conditions.
-* **Path forward.** Pick a dataset whose licence suits you. Then extract centrelines and radii and warp them into the VH frame. Finally, gate the result with the existing containment test.
+## 7. Limb and iliac vessels from Z-Anatomy / BodyParts3D
+**Source.** TotalSegmentator stops at the iliac arteries, and the BodyParts3D mirror has no arteries below the external iliacs. So the limb vessels come from [Z-Anatomy](https://github.com/LluisV/Z-Anatomy) (CC BY-SA 4.0), which extends BodyParts3D (© DBCLS, CC BY-SA 2.1 JP). Its `CardioVascular41.fbx` has named arteries and veins on both sides, from the iliacs to the plantar arch and from the subclavian to the forearm.
+
+**Pipeline** (`tools/zanat-limbs.mjs`):
+1. **Registration.** A thin-plate-spline warp from Z-Anatomy to the NIH male body is fitted on 525 landmarks: 104 matched skin cross-sections (Z-Anatomy's "Regions of human body" surface vs `VH_M_Skin`), plus trunk anchors at the aortic bifurcation, iliac-vein confluence, external-iliac-vein ends and aortic root.
+2. **Centrelines.** For each vessel, a centreline and radius are extracted, ordered by distance along the mesh from the vertex closest to its parent vessel, then warped into the NIH frame.
+3. **Stitching.** The vessels join the real NIH trunk: the CIAs at the bifurcation, the upper-limb arteries at the left subclavian and the innominate, the femoral veins at the external iliac veins, and the subclavian veins at the brachiocephalic veins. The CFA plus proximal SFA (the shared access zone) is split from the femoral at 5 cm beyond the deep femoral origin.
+4. **Radii.** Z-Anatomy draws vessels thicker than life, so radii are capped at typical adult values.
+5. **Constraint.** Paths are resampled to 8 mm. Any point outside the NIH skin, or closer to it than radius + 2.5 mm (4 mm for superficial veins), is moved toward its limb's cross-section centre. This checks sections at, above and below the point, which catches overhangs such as the armpit. Forearm vessels stop at the wrist, because the NIH hand is a thin flat shell.
+6. **Female set.** It is produced the same way: the male set is warped by `js/warp-female.js`, re-constrained to `VH_F_Skin`, and stored unwarped as `LIMB_F`.
+
+**Offline body.** It is now generated from dense cross-sections of each real skin (`tools/fallback-body.mjs` → `js/fallback-body.js`) instead of hand-tuned stations.
+
+**Result.** 0 vessel points outside the body in all four CI suites: male and female, NIH models and offline.
+
+**Limitations.**
+* The vessels are a different person's anatomy, fitted to the NIH body. Branching levels and courses are realistic but not the NIH donor's own.
+* Hand vessels are omitted.
+* The ShareAlike licence applies to `js/limb-vessels.js` (see `ATTRIBUTION.md`).
 
 ## 8. Reproducing the measurements
 
 ```bash
 cd tools
-npm install && npx tailwindcss -c tw.config.js -i in.css -o tw.css
+npm install && npm run css
 # Optional: put the HRA GLBs in tools/.assets/ (otherwise fetched from GitHub)
 node harness.js ../index.html /tmp/check --metric --shots=full,coronary,limbs --wait=12000
 node harness.js ../index.html /tmp/check --offline --metric --shots=full --wait=6000
 node centerline.mjs path/to/VH_M_Blood_Vasculature.glb "aort|carotid|renal" 7
 node slice.mjs path/to/VH_M_Skin.glb 0.4 0.0 -0.4
+# Regenerate derived data (needs the source models locally):
+node fit-warp.mjs <dir with VH_M_*.glb> <dir with VH_F_*.glb> ../js/warp-female.js
+node zanat-limbs.mjs CardioVascular41.fbx "Regions of human body100.fbx" VH_M_Skin.glb ../js/limb-vessels.js VH_F_Skin.glb
+node fallback-body.mjs VH_M_Skin.glb VH_F_Skin.glb ../js/fallback-body.js
+npm test   # CSS freshness + male/female, online/offline containment, picking, a11y
 ```
 `index.html?debug` exposes `window.__cv` (scene, meshes, camera state) for these scripts.
 

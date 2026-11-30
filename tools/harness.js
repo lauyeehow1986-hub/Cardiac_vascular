@@ -68,7 +68,8 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       const src = realBodyGroup.children.length ? realBodyGroup : fallbackBodyGroup;
       src.updateMatrixWorld(true);
       src.traverse(o => { if (o.isMesh) bodyMeshes.push(o); });
-      const rc = new THREE.Raycaster(); const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(-0.6, 0.0, -0.8).normalize()];
+      const rc = new THREE.Raycaster(); // slightly tilted, non-axis-aligned rays: a ray lying exactly in a loft ring's plane would hit shared edges twice
+      const dirs = [new THREE.Vector3(1, 0.013, 0.007).normalize(), new THREE.Vector3(0.011, -0.017, 1).normalize(), new THREE.Vector3(-0.6, 0.019, -0.8).normalize()];
       const insideOne = (p, mesh) => { let votes = 0; for (const d of dirs) { rc.set(p, d); if (rc.intersectObject(mesh, false).length % 2 === 1) votes++; } return votes >= 2; };
       const inside = p => bodyMeshes.some(mesh => insideOne(p, mesh)); // union of (possibly overlapping) closed shells
       const per = {}; const outPts = []; const v = new THREE.Vector3(); let tot = 0, out = 0;
