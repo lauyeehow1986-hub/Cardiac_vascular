@@ -4,7 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import { COLORS, ANATOMY_DATA, OVERLAP_SCENARIOS, TRIAGE_CASES, TOUR_STOPS, PROCEDURE_DIRECTORY } from './data.js';
-import { HEART_CENTER_M, AORTA, BIFURCATION, L_CIA, L_EIA, L_CFA, L_SFA, L_POP, L_ATA, L_PTA, L_PFA, L_IIA, L_SUBCLAV_AXILLARY, L_BRACHIAL, L_RADIAL, L_ULNAR, INNOMINATE, L_CCA_PROX, L_LSA_PROX, L_CCA, R_CCA, L_ICA, L_ECA, L_VERT, CELIAC, HEPATIC, SPLENIC, SMA, R_RENAL, L_RENAL, IMA, PULM_TRUNK, L_PA, R_PA, SVC, L_BCV, R_BCV, L_IJV, L_AXV, IVC_INFRA, IVC_CAVOATRIAL, L_LEG_DEEP_VEIN, L_ILIAC_VEIN, R_ILIAC_VEIN, L_GSV, CORONARY_PATHS, CORONARY_SEGMENTS, DOMINANCE_INFO } from './anatomy-paths.js';
+import { HEART_CENTER_M, AORTA, BIFURCATION, L_CIA, L_EIA, L_CFA, L_SFA, L_POP, L_ATA, L_PTA, L_PFA, L_IIA, L_SUBCLAV_AXILLARY, L_BRACHIAL, L_RADIAL, L_ULNAR, INNOMINATE, L_CCA_PROX, L_LSA_PROX, L_CCA, R_CCA, L_ICA, L_ECA, L_VERT, CELIAC, HEPATIC, SPLENIC, SMA, R_RENAL, L_RENAL, IMA, PULM_TRUNK, L_PA, R_PA, SVC, L_BCV, R_BCV, L_IJV, L_AXV, IVC_INFRA, IVC_CAVOATRIAL, L_LEG_DEEP_VEIN, L_ILIAC_VEIN, R_ILIAC_VEIN, L_GSV, CORONARY_PATHS, CORONARY_PATHS_F, HEART_CENTER_F, CORONARY_SEGMENTS, DOMINANCE_INFO } from './anatomy-paths.js';
+import { WARP_FEMALE } from './warp-female.js';
 
 // Keep the r128-era look: the scene was art-directed without colour management and with legacy
 // (non-physical) light units, so disable colour management and scale light intensities by PI below.
@@ -25,11 +26,17 @@ const LEGACY_LIGHT = Math.PI;
   // All four live in the same VH_M reference frame (metres) and are placed with one transform.
   // Each is tried in order: (1) the self-hosted, meshopt-compressed copy in ./models (≈2 MB total,
   // see models/README.md), then (2) the original HRA file at a pinned commit (≈19 MB total).
+  // Reference body: NIH Visible Human Male (default) or Female. ?sex=female|male, remembered per browser.
+  let storedSex = null;
+  try { storedSex = localStorage.getItem('cv3d-sex'); } catch (e) { /* storage blocked */ }
+  const SEX = (new URLSearchParams(location.search).get('sex') || storedSex) === 'female' ? 'female' : 'male';
+  const VH = SEX === 'female' ? { tag: 'F', dir: 'VH_Female' } : { tag: 'M', dir: 'VH_Male' };
+  const vhFile = name => [`models/VH_${VH.tag}_${name}.glb`, `${HRA_BASE}/${VH.dir}/v1.2/VH_${VH.tag}_${name}.glb`];
   const REAL_CT_GLBS = {
-    body:  ['models/VH_M_Skin.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Skin.glb'],
-    heart: ['models/VH_M_Heart.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Heart.glb'],
-    cardiacVasculature: ['models/VH_M_Blood_Vasculature_Heart.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Blood_Vasculature_Heart.glb'],
-    lungs: ['models/VH_M_Lung.glb', HRA_BASE + '/VH_Male/v1.2/VH_M_Lung.glb']
+    body: vhFile('Skin'),
+    heart: vhFile('Heart'),
+    cardiacVasculature: vhFile('Blood_Vasculature_Heart'),
+    lungs: vhFile('Lung')
   };
 
   // Clinical content + colour key: see js/data.js
@@ -323,17 +330,39 @@ const LEGACY_LIGHT = Math.PI;
   //  See tools/ in the repository for the extraction + containment-test scripts.
   // =========================================================================
   const VH_SCALE = 9.56; // 1.83 m VH_M skin  ->  17.5 scene units (keeps the original framing)
-  const S = v => v * VH_SCALE;
-  const M = (x, y, z) => new THREE.Vector3(x * VH_SCALE, y * VH_SCALE, z * VH_SCALE);
-  const MA = pts => pts.map(p => [p[0] * VH_SCALE, p[1] * VH_SCALE, p[2] * VH_SCALE]);
+  // Female mode: every male-authored point goes through a thin-plate-spline warp VH_M -> VH_F
+  // (js/warp-female.js, fitted by tools/fit-warp.mjs). Female-native data (her coronary tree, her
+  // GLBs) is NOT warped: use M0 / curveM0 / addVesselM0 for those.
+  const tps = (() => {
+    const { ctrl, w, a } = WARP_FEMALE, n = ctrl.length;
+    return p => {
+      const o = [a[0][0] + a[1][0] * p[0] + a[2][0] * p[1] + a[3][0] * p[2], a[0][1] + a[1][1] * p[0] + a[2][1] * p[1] + a[3][1] * p[2], a[0][2] + a[1][2] * p[0] + a[2][2] * p[1] + a[3][2] * p[2]];
+      for (let i = 0; i < n; i++) { const c = ctrl[i], r = Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]); o[0] += w[i][0] * r; o[1] += w[i][1] * r; o[2] += w[i][2] * r; }
+      return o;
+    };
+  })();
+  const warpPt = SEX === 'female' ? tps : (p => p);
+  const SIZE = SEX === 'female' ? 0.91 : 1.0; // radii scale (VH_F stature 1.67 m vs VH_M 1.83 m)
+  const S = v => v * VH_SCALE * SIZE;
+  const M0 = (x, y, z) => new THREE.Vector3(x * VH_SCALE, y * VH_SCALE, z * VH_SCALE);
+  const M = (x, y, z) => { const q = warpPt([x, y, z]); return M0(q[0], q[1], q[2]); };
+  const MA = pts => pts.map(p => { const q = warpPt(p); return [q[0] * VH_SCALE, q[1] * VH_SCALE, q[2] * VH_SCALE]; });
   const curveM = pts => new THREE.CatmullRomCurve3(pts.map(p => M(p[0], p[1], p[2])));
+  const curveM0 = pts => new THREE.CatmullRomCurve3(pts.map(p => M0(p[0], p[1], p[2])));
+  const toNative = p => warpPt(p); // male-authored waypoint -> current body's native metres
+  const HEART_NATIVE = SEX === 'female' ? HEART_CENTER_F : HEART_CENTER_M;
+  const CORO = SEX === 'female' ? CORONARY_PATHS_F : CORONARY_PATHS;
   const mirrorX = pts => pts.map(p => [-p[0], p[1], p[2]]);
   const onSide = (pts, side) => (side === 1 ? pts : mirrorX(pts)); // authored on patient-left (+x)
 
   function addVesselM(ptsM, rStartM, rEndM, hex, sid, spec, parent = rootGroup, opts = {}) {
     const o = { ...opts };
-    if (opts.radiusFnM) o.radiusFn = u => opts.radiusFnM(u) * VH_SCALE;
+    if (opts.radiusFnM) o.radiusFn = u => opts.radiusFnM(u) * VH_SCALE * SIZE;
     return addTaperedVessel(MA(ptsM), S(rStartM), S(rEndM), hex, sid, spec, parent, o);
+  }
+  // Same, for points already in the current body's native frame (no warp)
+  function addVesselM0(ptsM, rStartM, rEndM, hex, sid, spec, parent = rootGroup, opts = {}) {
+    return addTaperedVessel(ptsM.map(p => [p[0] * VH_SCALE, p[1] * VH_SCALE, p[2] * VH_SCALE]), S(rStartM), S(rEndM), hex, sid, spec, parent, opts);
   }
 
   // Canonical centrelines (VH_M metres): see js/anatomy-paths.js
@@ -342,7 +371,7 @@ const LEGACY_LIGHT = Math.PI;
   // ---- FALLBACK BODY (lofted from VH_M_Skin cross-sections; used offline) ----
   function buildFallbackBody() {
     const glassMat = trackedGlassMat(0x7dd3fc, 2.35, 0.45);
-    const st = arr => arr.map(([y, rx, rz, cx, cz]) => ({ y: S(y), rx: S(rx), rz: S(rz), cx: S(cx || 0), cz: S(cz || 0) }));
+    const st = arr => arr.map(([y, rx, rz, cx, cz]) => { const c = M(cx || 0, y, cz || 0); return { y: c.y, rx: S(rx), rz: S(rz), cx: c.x, cz: c.z }; });
     fallbackBodyGroup.add(buildLoftedMesh(st([
       [0.915, 0.010, 0.010, 0, 0.000], [0.900, 0.046, 0.060, 0, 0.006], [0.860, 0.075, 0.092, 0, 0.009], [0.780, 0.089, 0.110, 0, 0.022],
       [0.700, 0.065, 0.097, 0, 0.010], [0.660, 0.091, 0.080, 0, -0.014], [0.620, 0.190, 0.080, 0, -0.024], [0.580, 0.230, 0.100, 0, -0.025],
@@ -425,7 +454,7 @@ const LEGACY_LIGHT = Math.PI;
   heartPulseGroup.add(realCardiacVascGroup);
 
   function buildCardiacAnatomy() {
-    heartPulseGroup.position.copy(M(...HEART_CENTER_M));
+    heartPulseGroup.position.copy(M0(...HEART_NATIVE));
     fallbackHeartGroup.scale.setScalar(0.8);
     const heartGeom = new THREE.SphereGeometry(0.64, 36, 30);
     const pos = heartGeom.attributes.position, v = new THREE.Vector3();
@@ -677,7 +706,7 @@ const LEGACY_LIGHT = Math.PI;
     while (i < seg.length - 1 && s > seg[i]) { s -= seg[i]; i++; }
     const f = seg[i] ? s / seg[i] : 0, a = pts[i], b = pts[i + 1] || a;
     const p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
-    if (outward) { const c = HEART_CENTER_M, d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]], n = Math.hypot(...d) || 1; for (let k = 0; k < 3; k++) p[k] += d[k] / n * outward; }
+    if (outward) { const c = HEART_NATIVE, d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]], n = Math.hypot(...d) || 1; for (let k = 0; k < 3; k++) p[k] += d[k] / n * outward; }
     return p;
   }
   const subPath = (pts, t0, t1, n = 8, outward = 0) => Array.from({ length: n }, (_, i) => pathAt(pts, t0 + (t1 - t0) * i / (n - 1), outward));
@@ -690,15 +719,15 @@ const LEGACY_LIGHT = Math.PI;
   const VH_MESH = {}; // HRA mesh key -> THREE.Mesh (filled by the GLB loader)
 
   function buildCoronaryOverlays() {
-    coronaryOverlayGroup.position.copy(M(...HEART_CENTER_M)).multiplyScalar(-1);
-    const tube = (pts, rM, mat, segs = 48, rad = 10) => new THREE.Mesh(new THREE.TubeGeometry(curveM(pts), segs, S(rM), rad, false), mat);
-    const ring = (p, toward, rM, mat) => { const m = new THREE.Mesh(new THREE.TorusGeometry(S(rM), S(rM * 0.28), 8, 20), mat); m.position.copy(M(...p)); m.lookAt(M(...toward)); return m; };
+    coronaryOverlayGroup.position.copy(M0(...HEART_NATIVE)).multiplyScalar(-1);
+    const tube = (pts, rM, mat, segs = 48, rad = 10) => new THREE.Mesh(new THREE.TubeGeometry(curveM0(pts), segs, S(rM), rad, false), mat);
+    const ring = (p, toward, rM, mat) => { const m = new THREE.Mesh(new THREE.TorusGeometry(S(rM), S(rM * 0.28), 8, 20), mat); m.position.copy(M0(...p)); m.lookAt(M0(...toward)); return m; };
 
     // Dominance variants (procedural, registered as coronaries so they pick/highlight like the real tree)
-    const lcxExt = addVesselM(subPath(CORONARY_PATHS.AVG_LEFT, 0, 1, 9, 0.0042), 0.0019, 0.0015, 0xff3030, 'coronaries', 'cardiac', coronaryOverlayGroup, { emissive: 0xff1a1a, emissiveIntensity: 0.55, opacity: 1.0 });
+    const lcxExt = addVesselM0(subPath(CORO.AVG_LEFT, 0, 1, 9, 0.0042), 0.0019, 0.0015, 0xff3030, 'coronaries', 'cardiac', coronaryOverlayGroup, { emissive: 0xff1a1a, emissiveIntensity: 0.55, opacity: 1.0 });
     lcxExt.userData.label = 'LCx continuation to the crux (left/co-dominant pattern)';
     lcxExt.visible = false;
-    const rcaShort = addVesselM(subPath(CORONARY_PATHS.RCA, 0, 0.47, 9, 0.0006), 0.0026, 0.0016, 0xff3030, 'coronaries', 'cardiac', coronaryOverlayGroup, { emissive: 0xff1a1a, emissiveIntensity: 0.55, opacity: 1.0 });
+    const rcaShort = addVesselM0(subPath(CORO.RCA, 0, 0.47, 9, 0.0006), 0.0026, 0.0016, 0xff3030, 'coronaries', 'cardiac', coronaryOverlayGroup, { emissive: 0xff1a1a, emissiveIntensity: 0.55, opacity: 1.0 });
     rcaShort.userData.label = 'Non-dominant RCA (ends at the acute margin)';
     rcaShort.visible = false;
     dominanceParts.lcxExt = lcxExt; dominanceParts.rcaShort = rcaShort;
@@ -708,20 +737,20 @@ const LEGACY_LIGHT = Math.PI;
     const limaMat = new THREE.MeshStandardMaterial({ color: 0xfb7185, emissive: 0xe11d48, emissiveIntensity: 0.45, roughness: 0.35 });
     const svgMat = new THREE.MeshStandardMaterial({ color: 0x6d6af0, emissive: 0x3730a3, emissiveIntensity: 0.35, roughness: 0.4 }); // vein conduit = venous indigo
     const anaMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffffff, emissiveIntensity: 0.35, metalness: 0.4, roughness: 0.3 });
-    const ladTarget = pathAt(CORONARY_PATHS.LAD, 0.45, 0.0035), ladNext = pathAt(CORONARY_PATHS.LAD, 0.50, 0.0035);
-    const lima = [[0.045, 0.611, 0.004], [0.044, 0.598, 0.030], [0.036, 0.572, 0.072], [0.032, 0.540, 0.088], [0.036, 0.510, 0.092], [0.042, 0.490, 0.090], ladTarget];
+    const ladTarget = pathAt(CORO.LAD, 0.45, 0.0035), ladNext = pathAt(CORO.LAD, 0.50, 0.0035);
+    const lima = [...[[0.045, 0.611, 0.004], [0.044, 0.598, 0.030], [0.036, 0.572, 0.072], [0.032, 0.540, 0.088], [0.036, 0.510, 0.092], [0.042, 0.490, 0.090]].map(toNative), ladTarget];
     gCabg.add(tube(lima, 0.0021, limaMat, 64));
     gCabg.add(ring(ladTarget, ladNext, 0.0030, anaMat));
-    const omTarget = pathAt(CORONARY_PATHS.OM, 0.70, 0.0035);
-    const svgOm = [[0.000, 0.530, 0.045], [0.010, 0.540, 0.055], [0.028, 0.538, 0.058], [0.048, 0.522, 0.052], [0.068, 0.506, 0.040], [0.072, 0.494, 0.028], omTarget];
+    const omTarget = pathAt(CORO.OM, 0.70, 0.0035);
+    const svgOm = [...[[0.000, 0.530, 0.045], [0.010, 0.540, 0.055], [0.028, 0.538, 0.058], [0.048, 0.522, 0.052], [0.068, 0.506, 0.040], [0.072, 0.494, 0.028]].map(toNative), omTarget];
     gCabg.add(tube(svgOm, 0.0026, svgMat, 64));
-    gCabg.add(ring(svgOm[0], [0.0, 0.528, 0.030], 0.0034, anaMat));
-    gCabg.add(ring(omTarget, pathAt(CORONARY_PATHS.OM, 0.8, 0.0035), 0.0032, anaMat));
-    const pdaTarget = pathAt(CORONARY_PATHS.PDA, 0.40, 0.0040);
-    const svgPda = [[-0.010, 0.521, 0.046], [-0.022, 0.507, 0.064], [-0.033, 0.482, 0.073], [-0.036, 0.457, 0.074], [-0.029, 0.433, 0.069], [-0.012, 0.418, 0.060], [0.010, 0.418, 0.051], pdaTarget];
+    gCabg.add(ring(svgOm[0], toNative([0.0, 0.528, 0.030]), 0.0034, anaMat));
+    gCabg.add(ring(omTarget, pathAt(CORO.OM, 0.8, 0.0035), 0.0032, anaMat));
+    const pdaTarget = pathAt(CORO.PDA, 0.40, 0.0040);
+    const svgPda = [...[[-0.010, 0.521, 0.046], [-0.022, 0.507, 0.064], [-0.033, 0.482, 0.073], [-0.036, 0.457, 0.074], [-0.029, 0.433, 0.069], [-0.012, 0.418, 0.060], [0.010, 0.418, 0.051]].map(toNative), pdaTarget];
     gCabg.add(tube(svgPda, 0.0026, svgMat, 72));
-    gCabg.add(ring(svgPda[0], [-0.008, 0.520, 0.030], 0.0034, anaMat));
-    gCabg.add(ring(pdaTarget, pathAt(CORONARY_PATHS.PDA, 0.5, 0.004), 0.0032, anaMat));
+    gCabg.add(ring(svgPda[0], toNative([-0.008, 0.520, 0.030]), 0.0034, anaMat));
+    gCabg.add(ring(pdaTarget, pathAt(CORO.PDA, 0.5, 0.004), 0.0032, anaMat));
     gCabg.visible = false;
     coronaryOverlayGroup.add(gCabg);
     pathologyGroups.cabg = gCabg;
@@ -729,9 +758,9 @@ const LEGACY_LIGHT = Math.PI;
     // PCI: drug-eluting stent across the proximal–mid LAD (segments 6–7) with a culprit-lesion marker
     const gPci = new THREE.Group();
     const stentMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x94a3b8, emissiveIntensity: 0.5, metalness: 0.9, roughness: 0.25, wireframe: true });
-    gPci.add(tube(subPath(CORONARY_PATHS.LAD, 0.05, 0.30, 10, 0.0004), 0.0032, stentMat, 40, 12));
+    gPci.add(tube(subPath(CORO.LAD, 0.05, 0.30, 10, 0.0004), 0.0032, stentMat, 40, 12));
     const lesion = new THREE.Mesh(new THREE.SphereGeometry(S(0.0034), 16, 12), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.6, transparent: true, opacity: 0.55 }));
-    lesion.position.copy(M(...pathAt(CORONARY_PATHS.LAD, 0.17, 0.0004)));
+    lesion.position.copy(M0(...pathAt(CORO.LAD, 0.17, 0.0004)));
     gPci.add(lesion);
     gPci.visible = false;
     coronaryOverlayGroup.add(gPci);
@@ -740,6 +769,15 @@ const LEGACY_LIGHT = Math.PI;
 
   function setDominance(mode, silent = false) {
     if (!DOMINANCE_INFO[mode]) return;
+    if (SEX === 'female') { // the VH_F heart's own (HRA-labelled) pattern is shown as-is; no procedural variants
+      mode = 'left';
+      appState.dominance = mode;
+      coroSegEls.forEach(s => { s.domOk = s.dom.split(' ').includes(mode); });
+      document.querySelectorAll('.dom-btn').forEach(b => { const on = b.dataset.dom === mode; b.classList.toggle('bg-slate-700', on); b.classList.toggle('text-white', on); });
+      applyVisualMaterials();
+      if (!silent) showToast('VH Female heart: the HRA labels its PDA and posterolateral branch as circumflex branches (left-dominant). Dominance variants are shown on the male model.');
+      return;
+    }
     appState.dominance = mode;
     if (dominanceParts.lcxExt) dominanceParts.lcxExt.visible = (mode !== 'right');
     if (dominanceParts.rcaShort) dominanceParts.rcaShort.visible = (mode === 'left') && !!VH_MESH.right_coronary_artery;
@@ -769,9 +807,9 @@ const LEGACY_LIGHT = Math.PI;
     el.innerHTML = `<span class="text-white">${sg.num}</span> ${sg.abbr}`;
     el.title = `Segment ${sg.num}: ${sg.name}`;
     coroLayer.appendChild(el);
-    const p = pathAt(CORONARY_PATHS[sg.path], sg.t, 0.006);
-    const out = new THREE.Vector3(p[0] - HEART_CENTER_M[0], p[1] - HEART_CENTER_M[1], p[2] - HEART_CENTER_M[2]).normalize();
-    return { ...sg, el, pos: M(...p), out, domOk: sg.dom.split(' ').includes('right') };
+    const p = pathAt(CORO[sg.path], sg.t, 0.006);
+    const out = new THREE.Vector3(p[0] - HEART_NATIVE[0], p[1] - HEART_NATIVE[1], p[2] - HEART_NATIVE[2]).normalize();
+    return { ...sg, el, pos: M0(...p), out, domOk: sg.dom.split(' ').includes('right') };
   });
   const coroTmp = new THREE.Vector3(), coroView = new THREE.Vector3();
   function updateCoronaryLabels() {
@@ -807,7 +845,7 @@ const LEGACY_LIGHT = Math.PI;
   const REAL_TOTAL = 4;
   function updateCtBadge() {
     if (loadedRealCount >= REAL_TOTAL) {
-      ctBadge.textContent = 'NIH Visible Human CT 3D';
+      ctBadge.textContent = `NIH Visible Human ${SEX === 'female' ? 'Female' : 'Male'} 3D`;
       ctBadge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
     } else {
       ctBadge.textContent = `Loading CT Organs (${loadedRealCount}/${REAL_TOTAL})…`;
@@ -841,7 +879,7 @@ const LEGACY_LIGHT = Math.PI;
   function placeVH(obj, inHeartGroup = false) {
     dequantizeVH(obj);
     obj.scale.setScalar(VH_SCALE);
-    if (inHeartGroup) obj.position.copy(M(...HEART_CENTER_M)).multiplyScalar(-1);
+    if (inHeartGroup) obj.position.copy(M0(...HEART_NATIVE)).multiplyScalar(-1);
     else obj.position.set(0, 0, 0);
   }
 
@@ -860,7 +898,7 @@ const LEGACY_LIGHT = Math.PI;
   }
 
   const prettyVH = nm => {
-    const s = nm.replace(/^VH_M_/, '').replace(/_/g, ' ').trim();
+    const s = nm.replace(/^VH_[MF]_/, '').replace(/_/g, ' ').trim();
     return s.charAt(0).toUpperCase() + s.slice(1);
   };
   const VH_LABELS = {
@@ -880,6 +918,12 @@ const LEGACY_LIGHT = Math.PI;
     posterior_vein_of_left_ventricle: 'Posterior vein of the left ventricle',
     oblique_vein_of_left_atrium: 'Oblique vein of the left atrium (Marshall)',
     pulmonary_trunk: 'Main pulmonary artery (trunk)',
+    left_circumflex_artery: 'Left circumflex artery (LCx)',
+    left_posterior_descending_branch_of_circumflex_branch_of_left_coronary_artery: 'Posterior descending artery (L-PDA, from LCx per HRA label) — seg 15',
+    posterior_left_ventricular_branch: 'Posterolateral branch (L-PLB, from LCx per HRA label) — seg 18',
+    diagonal_branch_of_left_anterior_descending_artery_F: 'Diagonal branch of the LAD (D1)',
+    left_marginal_vein: 'Left marginal vein',
+    left_ventricle: 'Left ventricle', right_ventricle: 'Right ventricle',
     pulmonary_artery_L: 'Left pulmonary artery',
     pulmonary_artery_R: 'Right pulmonary artery',
     pulmonary_vein_R_sup: 'Right superior pulmonary vein',
@@ -891,7 +935,7 @@ const LEGACY_LIGHT = Math.PI;
     interventricular_septum: 'Interventricular septum',
     mitral_valve: 'Mitral valve', tricuspid_valve: 'Tricuspid valve', aortic_valve: 'Aortic valve', pulmonary_valve: 'Pulmonary valve'
   };
-  const vhLabel = nm => VH_LABELS[nm.replace(/^VH_M_/, '')] || prettyVH(nm);
+  const vhLabel = nm => { const k = nm.replace(/^VH_[MF]_/, ''); return (SEX === 'female' && VH_LABELS[k + '_F']) || VH_LABELS[k] || prettyVH(nm); };
 
   function loadRealVisibleHumanGLBs() {
     if (typeof THREE.GLTFLoader !== 'function') {
@@ -945,13 +989,14 @@ const LEGACY_LIGHT = Math.PI;
 
     const CHAMBER_COLORS = {
       heart_left_ventricle: 0x5c0a14, heart_right_ventricle: 0x6e0d17, interventricular_septum: 0x4c0519,
+      left_ventricle: 0x5c0a14, right_ventricle: 0x6e0d17, // VH_F naming
       left_cardiac_atrium: 0x7a1622, right_cardiac_atrium: 0x74141f
     };
     loader.load(REAL_CT_GLBS.heart, (gltf) => {
       const obj = gltf.scene;
       obj.traverse(child => {
         if (child.isMesh) {
-          const key = (child.name || '').replace(/^VH_M_/, '');
+          const key = (child.name || '').replace(/^VH_[MF]_/, '');
           let sid = 'heart_chambers', col = CHAMBER_COLORS[key] || 0xc81e1e;
           if (key.includes('valve')) { sid = 'heart_valves'; col = 0xfca5a5; }
           else if (key.includes('papillary')) { col = 0xf43f5e; }
@@ -976,12 +1021,14 @@ const LEGACY_LIGHT = Math.PI;
       const hide = [];
       obj.traverse(child => {
         if (!child.isMesh) return;
-        const key = (child.name || '').replace(/^VH_M_/, '');
+        const key = (child.name || '').replace(/^VH_[MF]_/, '');
         let sid = null, col = 0, emi = 0.35, emiHex;
-        if (/coronary_artery|descending_artery|marginal|diagonal/.test(key)) { sid = 'coronaries'; col = 0xff3030; emi = 0.55; emiHex = 0xff1a1a; } // bright scarlet: cardiac family, high contrast on darker myocardium
-        else if (/cardiac_vein|coronary_sinus|vein_of_left/.test(key)) { sid = 'coronaries'; col = 0x9d174d; emi = 0.30; } // cardiac-family wine (not the indigo 'Venous' key)
+        // Order matters: pulmonary vessels first, then cardiac veins (e.g. VH_F "left_marginal_vein"), then arteries.
+        if (/pulmonary_vein/.test(key)) { sid = 'heart_chambers'; col = 0xf87171; emi = 0.22; }
         else if (/pulmonary_trunk|pulmonary_artery/.test(key)) { sid = 'pulmonary_trunk'; col = 0xe11d48; emi = 0.22; }
-        else if (/pulmonary_vein/.test(key)) { sid = 'heart_chambers'; col = 0xf87171; emi = 0.22; }
+        else if (/vena_cava|brachiocephalic_vein/.test(key)) { sid = null; }
+        else if (/vein|coronary_sinus/.test(key)) { sid = 'coronaries'; col = 0x9d174d; emi = 0.30; } // cardiac-family wine (not the indigo 'Venous' key)
+        else if (/coronary_artery|descending_artery|descending_branch|circumflex|marginal|diagonal|posterior_left_ventricular/.test(key)) { sid = 'coronaries'; col = 0xff3030; emi = 0.55; emiHex = 0xff1a1a; } // bright scarlet: cardiac family
         if (!sid) { hide.push(child); return; }
         child.material = makeTissueMat(col, { emissive: emiHex !== undefined ? emiHex : col, emissiveIntensity: emi, roughness: 0.24, bumpScale: 0.004, opacity: 1.0 });
         child.renderOrder = 1;
@@ -1637,6 +1684,8 @@ const LEGACY_LIGHT = Math.PI;
 
   // Axial CT Cutaway Slider
   const ctSlider = document.getElementById('ct-slice-slider');
+  // Level boundaries authored in VH_M metres (on the body midline), mapped to the current body.
+  const CT_LEVELS = Object.fromEntries(Object.entries({ neck: 0.600, arch: 0.535, heart: 0.410, diaph: 0.315, renal: 0.185, iliac: -0.060 }).map(([k, y]) => [k, M(0, y, 0).y]));
   const ctReadout = document.getElementById('ct-slice-readout');
   if (ctSlider) {
     ctSlider.addEventListener('input', (e) => {
@@ -1646,13 +1695,13 @@ const LEGACY_LIGHT = Math.PI;
       ctRingMesh.position.y = y;
       ctRingMesh.visible = (y < 8.75);
       let label = 'Full Body';
-      if (y < 8.75 && y >= 5.75) label = 'Neck / Carotid';
-      else if (y < 5.75 && y >= 5.10) label = 'Aortic Arch (T4)';
-      else if (y < 5.10 && y >= 3.90) label = 'Heart / DTA';
-      else if (y < 3.90 && y >= 3.00) label = 'T12 Diaphragm / Visceral';
-      else if (y < 3.00 && y >= 1.75) label = 'Renal / Zone 9';
-      else if (y < 1.75 && y >= -0.60) label = 'Iliac / CFA';
-      else if (y < -0.60) label = 'Lower Limbs';
+      if (y < 8.75 && y >= CT_LEVELS.neck) label = 'Neck / Carotid';
+      else if (y < CT_LEVELS.neck && y >= CT_LEVELS.arch) label = 'Aortic Arch (T4)';
+      else if (y < CT_LEVELS.arch && y >= CT_LEVELS.heart) label = 'Heart / DTA';
+      else if (y < CT_LEVELS.heart && y >= CT_LEVELS.diaph) label = 'T12 Diaphragm / Visceral';
+      else if (y < CT_LEVELS.diaph && y >= CT_LEVELS.renal) label = 'Renal / Zone 9';
+      else if (y < CT_LEVELS.renal && y >= CT_LEVELS.iliac) label = 'Iliac / CFA';
+      else if (y < CT_LEVELS.iliac) label = 'Lower Limbs';
       ctReadout.textContent = label;
     });
   }
@@ -1860,6 +1909,19 @@ const LEGACY_LIGHT = Math.PI;
     }
   }
 
+  // ---- REFERENCE BODY (MALE / FEMALE) ----
+  const sexBtn = document.getElementById('btn-sex');
+  if (sexBtn) {
+    sexBtn.textContent = SEX === 'female' ? 'Body: Female' : 'Body: Male';
+    sexBtn.setAttribute('aria-label', `Reference body is ${SEX}. Switch to ${SEX === 'female' ? 'male' : 'female'}.`);
+    sexBtn.addEventListener('click', () => {
+      const next = SEX === 'female' ? 'male' : 'female';
+      try { localStorage.setItem('cv3d-sex', next); } catch (e) { /* ignore */ }
+      const u = new URL(location.href); u.searchParams.set('sex', next); location.href = u.toString();
+    });
+  }
+  if (SEX === 'female') document.querySelectorAll('.dom-btn').forEach(b => { if (b.dataset.dom !== 'left') { b.disabled = true; b.title = 'Dominance variants are drawn on the male model'; b.classList.add('opacity-40', 'cursor-not-allowed'); } });
+
   // ---- KEYBOARD & SCREEN-READER ACCESS ----
   const srLive = document.getElementById('sr-live');
   function announce(msg) { if (srLive) { srLive.textContent = ''; setTimeout(() => { srLive.textContent = msg; }, 30); } }
@@ -1920,7 +1982,7 @@ const LEGACY_LIGHT = Math.PI;
   renderPanel();
   animate();
   if (/[?&]debug\b/.test(location.search)) {
-    window.__cv = { THREE, scene, camera, camState, flyToPreset, rootGroup, realBodyGroup, fallbackBodyGroup, interactiveMeshes, structureMeshes, flowTracks, VH_SCALE,
+    window.__cv = { SEX, warpPt, THREE, scene, camera, camState, flyToPreset, rootGroup, realBodyGroup, fallbackBodyGroup, interactiveMeshes, structureMeshes, flowTracks, VH_SCALE,
       get loaded() { return loadedRealCount; }, total: REAL_TOTAL };
   }
 })();
