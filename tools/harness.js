@@ -32,8 +32,12 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     if (u.includes('fonts.g')) return route.abort();
     return route.continue();
   });
+  const results = {};
   await page.goto('http://app.local/index.html' + (opt('hook') ? '' : '?debug'));
-  await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
+  if (opt('wait-models')) { // wait until every GLB has loaded (or fallen back), then let frames settle
+    await page.waitForFunction(() => window.__cv && window.__cv.loaded >= window.__cv.total, null, { timeout: 120000 });
+    await page.waitForTimeout(2000);
+  } else await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
   const shots = (opt('shots') || '--shots=full').replace('--shots=', '').split(',');
   for (const s of shots) {
     if (s.startsWith('path=')) { await page.evaluate(k => document.querySelector(`.path-btn[data-path="${k.split('+')[0]}"]`).click(), s.slice(5)); await page.waitForTimeout(800);
@@ -72,6 +76,7 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       return { outPts, body: src === realBodyGroup ? 'real' : 'fallback', tot, out, pct: (100 * out / tot).toFixed(1), per, ms: Math.round(performance.now() - t0) };
     });
     console.log(JSON.stringify(r, null, 1));
+    results.metric = r;
   }
   if (opt('pick')) {
     // Picking check: fire a ray from the camera at each labelled real mesh (e.g. coronaries) and
@@ -90,7 +95,20 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       return res;
     }, opt('pick').split('=')[1]);
     console.log('PICK ' + JSON.stringify(r));
+    results.pick = r;
   }
   console.log(logs.filter(l => !l.includes('tailwind')).slice(0, 30).join('\n'));
   await browser.close();
+  if (opt('assert')) {
+    // CI gate: no vessel point outside the body, every picked mesh hit, and no page errors.
+    const fails = [];
+    if (results.metric && results.metric.out > 0) fails.push(`${results.metric.out} vessel points outside the body (${results.metric.pct}%)`);
+    if (results.metric && results.metric.tot < 3000) fails.push(`only ${results.metric.tot} vessel points sampled (scene incomplete?)`);
+    if (opt('expect-body') && results.metric && results.metric.body !== opt('expect-body').split('=')[1]) fails.push(`body shell was '${results.metric.body}'`);
+    if (results.pick && (results.pick.tested === 0 || results.pick.hit < results.pick.tested)) fails.push(`picking missed: ${JSON.stringify(results.pick)}`);
+    const pageErrors = logs.filter(l => l.startsWith('PAGEERROR'));
+    if (pageErrors.length) fails.push('page errors: ' + pageErrors.join(' | '));
+    if (fails.length) { console.error('FAIL:\n  ' + fails.join('\n  ')); process.exit(1); }
+    console.log('PASS');
+  }
 })();
