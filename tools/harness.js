@@ -16,7 +16,14 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
   page.on('pageerror', e => logs.push('PAGEERROR: ' + e.message));
   await page.route('**/*', async route => {
     const u = route.request().url();
+    if (u.endsWith('.glb') && opt('log-glb')) console.log('GLB request:', u.replace(/^.*\/(models|VH_Male)/, '$1'));
     if (u.startsWith('http://app.local/index.html')) return route.fulfill({ body: html, contentType: 'text/html' });
+    if (u.startsWith('http://app.local/')) { // other repo files (e.g. models/*.glb) served relative to the page
+      const f = path.join(path.dirname(path.resolve(htmlPath)), decodeURIComponent(new URL(u).pathname));
+      if (opt('no-local') || (u.endsWith('.glb') && opt('offline')) || !fs.existsSync(f)) return route.fulfill({ status: 404, body: '' });
+      return route.fulfill({ path: f, contentType: f.endsWith('.glb') ? 'model/gltf-binary' : undefined });
+    }
+    if (u.includes('meshopt_decoder.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/libs/meshopt_decoder.js'), contentType: 'application/javascript' });
     if (u.includes('cdn.tailwindcss.com')) return route.fulfill({ contentType: 'application/javascript', body: 'window.tailwind={};document.head.insertAdjacentHTML("beforeend",' + JSON.stringify('<style>' + tw + '</style>') + ');' });
     if (u.includes('three.min.js') || /three@[\d.]+\/build\/three\.min\.js/.test(u)) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/build/three.min.js'), contentType: 'application/javascript' });
     if (u.includes('GLTFLoader.js')) return route.fulfill({ path: path.join(__dirname, 'node_modules/three/examples/js/loaders/GLTFLoader.js'), contentType: 'application/javascript' });
@@ -25,10 +32,19 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     if (u.includes('fonts.g')) return route.abort();
     return route.continue();
   });
+  const results = {};
   await page.goto('http://app.local/index.html' + (opt('hook') ? '' : '?debug'));
-  await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
+  if (opt('wait-models')) { // wait until every GLB has loaded (or fallen back), then let frames settle
+    await page.waitForFunction(() => window.__cv && window.__cv.loaded >= window.__cv.total, null, { timeout: 120000 });
+    await page.waitForTimeout(2000);
+  } else await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
   const shots = (opt('shots') || '--shots=full').replace('--shots=', '').split(',');
   for (const s of shots) {
+    if (s.startsWith('click=')) { // click a UI control (CSS selector), e.g. click=[data-dom="left"]
+      await page.click(s.slice(6)); await page.waitForTimeout(800);
+      await page.evaluate(() => { const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); });
+      await page.waitForTimeout(1200); await page.screenshot({ path: `${outPrefix}-${s.replace(/[^a-z0-9]+/gi, '_')}.png` }); continue;
+    }
     if (s.startsWith('path=')) { await page.evaluate(k => document.querySelector(`.path-btn[data-path="${k.split('+')[0]}"]`).click(), s.slice(5)); await page.waitForTimeout(800);
       const cam = s.split('+')[1]; if (cam) await page.evaluate(k => { document.querySelector(`.cam-btn[data-cam="${k}"]`).click(); const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); }, cam); await page.waitForTimeout(1500); }
     else if (s !== 'page') {
@@ -65,7 +81,39 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
       return { outPts, body: src === realBodyGroup ? 'real' : 'fallback', tot, out, pct: (100 * out / tot).toFixed(1), per, ms: Math.round(performance.now() - t0) };
     });
     console.log(JSON.stringify(r, null, 1));
+    results.metric = r;
+  }
+  if (opt('pick')) {
+    // Picking check: fire a ray from the camera at each labelled real mesh (e.g. coronaries) and
+    // confirm the ray actually hits real geometry (catches quantized-attribute raycast bugs).
+    const r = await page.evaluate(re => {
+      const { THREE, camera, interactiveMeshes } = window.__cv; const rx = new RegExp(re, 'i');
+      camera.updateMatrixWorld(true); const rc = new THREE.Raycaster(); const res = { tested: 0, hit: 0, misses: [] };
+      interactiveMeshes.filter(m => m.userData.label && rx.test(m.userData.label)).forEach(m => {
+        m.updateMatrixWorld(true);
+        const g = m.geometry, idx = g.index, pos = g.attributes.position, t = Math.floor((idx ? idx.count : pos.count) / 6) * 3;
+        const vi = k => (idx ? idx.getX(t + k) : t + k), v = k => new THREE.Vector3().fromBufferAttribute(pos, vi(k));
+        const c = v(0).add(v(1)).add(v(2)).multiplyScalar(1 / 3).applyMatrix4(m.matrixWorld); // a point ON the mesh
+        rc.set(camera.position, c.clone().sub(camera.position).normalize());
+        res.tested++; if (rc.intersectObject(m, false).length) res.hit++; else res.misses.push(m.userData.label);
+      });
+      return res;
+    }, opt('pick').split('=')[1]);
+    console.log('PICK ' + JSON.stringify(r));
+    results.pick = r;
   }
   console.log(logs.filter(l => !l.includes('tailwind')).slice(0, 30).join('\n'));
   await browser.close();
+  if (opt('assert')) {
+    // CI gate: no vessel point outside the body, every picked mesh hit, and no page errors.
+    const fails = [];
+    if (results.metric && results.metric.out > 0) fails.push(`${results.metric.out} vessel points outside the body (${results.metric.pct}%)`);
+    if (results.metric && results.metric.tot < 3000) fails.push(`only ${results.metric.tot} vessel points sampled (scene incomplete?)`);
+    if (opt('expect-body') && results.metric && results.metric.body !== opt('expect-body').split('=')[1]) fails.push(`body shell was '${results.metric.body}'`);
+    if (results.pick && (results.pick.tested === 0 || results.pick.hit < results.pick.tested)) fails.push(`picking missed: ${JSON.stringify(results.pick)}`);
+    const pageErrors = logs.filter(l => l.startsWith('PAGEERROR'));
+    if (pageErrors.length) fails.push('page errors: ' + pageErrors.join(' | '));
+    if (fails.length) { console.error('FAIL:\n  ' + fails.join('\n  ')); process.exit(1); }
+    console.log('PASS');
+  }
 })();
