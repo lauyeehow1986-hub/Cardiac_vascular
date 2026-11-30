@@ -1,0 +1,2211 @@
+```html
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CardioVasc 3D Ultimate — Real Visible Human CT &amp; Surgical Anatomy Atlas</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            cardiac: '#ef4444',
+            overlap: '#f59e0b',
+            vascular: '#0ea5e9',
+            venous: '#6366f1',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #04070f; color: #e2e8f0; font-family: 'Inter', system-ui, sans-serif; }
+    #canvas-wrap { position: relative; width: 100%; height: 100%; overflow: hidden; background: radial-gradient(ellipse at 50% 38%, #0e192d 0%, #050912 70%, #020409 100%); }
+    #three-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+    #three-canvas:active { cursor: grabbing; }
+    .zone-label {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      pointer-events: auto;
+      cursor: pointer;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 2px 7px;
+      border-radius: 9999px;
+      white-space: nowrap;
+      backdrop-filter: blur(8px);
+      transition: transform 0.15s ease, opacity 0.2s ease, box-shadow 0.15s ease;
+      user-select: none;
+      z-index: 15;
+    }
+    .zone-label:hover { transform: translate(-50%, -50%) scale(1.12); z-index: 25; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-track { background: rgba(15, 23, 42, 0.4); }
+    .custom-scroll::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.45); border-radius: 9999px; }
+    .custom-scroll::-webkit-scrollbar-thumb:hover { background: rgba(148, 163, 184, 0.7); }
+    .glass { background: rgba(8, 13, 25, 0.85); backdrop-filter: blur(14px); border: 1px solid rgba(148, 163, 184, 0.16); }
+    @keyframes pulseRing {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55); }
+      50% { box-shadow: 0 0 0 6px rgba(245, 158, 11, 0); }
+    }
+    .pulse-amber { animation: pulseRing 2s infinite; }
+    body.presentation-mode #side-panel { display: none !important; }
+    body.presentation-mode #pres-exit-btn { display: inline-flex !important; }
+  </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden select-none">
+
+  <!-- TOP NAVIGATION BAR -->
+  <header class="h-14 shrink-0 px-3 sm:px-4 bg-slate-950/95 border-b border-slate-800/80 flex items-center justify-between gap-2 z-30">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-red-500 via-amber-500 to-sky-500 flex items-center justify-center shrink-0 shadow-lg shadow-amber-500/20">
+        <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>
+        </svg>
+      </div>
+      <div class="truncate">
+        <h1 class="text-sm sm:text-base font-bold tracking-tight text-white leading-tight truncate">CardioVasc 3D Ultimate</h1>
+        <p class="text-[11px] text-slate-400 leading-tight hidden md:block">NIH Visible Human CT Mesh · Cardiac vs. Vascular &amp; Overlap Atlas</p>
+      </div>
+    </div>
+
+    <!-- SPECIALTY FILTER PILLS -->
+    <div class="flex items-center gap-1 bg-slate-900/90 p-1 rounded-xl border border-slate-800" id="specialty-filters" role="group" aria-label="Specialty Filter">
+      <button type="button" data-filter="all" class="filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-slate-700 text-white">All</button>
+      <button type="button" data-filter="cardiac" class="filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-300 hover:text-white flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-red-500"></span><span class="hidden sm:inline">Cardiac</span>
+      </button>
+      <button type="button" data-filter="overlap" class="filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition text-amber-300 hover:text-amber-200 flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-amber-400 pulse-amber"></span><span>Overlap</span>
+      </button>
+      <button type="button" data-filter="vascular" class="filter-btn px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-300 hover:text-white flex items-center gap-1.5">
+        <span class="w-2 h-2 rounded-full bg-sky-400"></span><span class="hidden sm:inline">Vascular</span>
+      </button>
+    </div>
+
+    <!-- RIGHT ACTIONS -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <label for="glb-file-input" title="Load a custom .GLB/.GLTF 3D human anatomy mesh" class="cursor-pointer px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition hidden xl:inline-flex items-center gap-1.5">
+        <span>+ Custom .GLB</span>
+        <input id="glb-file-input" type="file" accept=".glb,.gltf" class="hidden" />
+      </label>
+      <button type="button" id="btn-snapshot" title="Download PNG Snapshot for Slides" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span class="hidden lg:inline">Snapshot PNG</span>
+      </button>
+      <button type="button" id="btn-present" title="Toggle Clean Presentation Display Mode" class="px-2.5 py-1.5 rounded-lg text-xs font-medium bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 transition flex items-center gap-1.5">
+        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+        <span class="hidden sm:inline">Present</span>
+      </button>
+      <button type="button" id="btn-mobile-panel" class="md:hidden px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40">
+        Info
+      </button>
+    </div>
+  </header>
+
+  <!-- MAIN SPLIT WORKSPACE -->
+  <main class="flex-1 flex min-h-0 relative overflow-hidden">
+
+    <!-- LEFT: 3D INTERACTIVE STAGE -->
+    <section class="flex-1 relative min-w-0 h-full" id="stage-section">
+      <div id="canvas-wrap">
+        <canvas id="three-canvas"></canvas>
+        <!-- Projected 3D Ishimaru Zone Labels Container -->
+        <div id="labels-layer" class="absolute inset-0 pointer-events-none overflow-hidden"></div>
+      </div>
+
+      <!-- HOVER TOOLTIP -->
+      <div id="hover-tooltip" class="hidden fixed z-40 pointer-events-none px-3 py-2 rounded-xl glass shadow-2xl max-w-xs">
+        <div class="flex items-center gap-2">
+          <span id="tt-dot" class="w-2.5 h-2.5 rounded-full shrink-0"></span>
+          <span id="tt-title" class="text-xs font-bold text-white"></span>
+        </div>
+        <p id="tt-sub" class="text-[11px] text-slate-300 mt-0.5"></p>
+        <p class="text-[10px] text-slate-400 mt-1">Click to inspect specialty &amp; procedures</p>
+      </div>
+
+      <!-- FLOATING COLOR LEGEND + REAL CT MESH STATUS (TOP-LEFT) -->
+      <div class="absolute top-3 left-3 z-20 glass rounded-xl p-2.5 sm:p-3 max-w-[248px] shadow-xl space-y-2.5">
+        <div>
+          <div class="flex items-center justify-between gap-2 mb-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Anatomical Color Key</span>
+            <span id="ct-mesh-badge" class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/35">Loading CT GLB…</span>
+          </div>
+          <div class="space-y-1.5 text-xs">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-sm bg-red-500 shadow shadow-red-500/50 shrink-0"></span>
+              <span class="text-slate-100 font-medium">Cardiac Surgery</span>
+              <span class="text-[10px] text-slate-400 ml-auto">Heart &amp; Root</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-sm bg-amber-400 shadow shadow-amber-400/50 shrink-0"></span>
+              <span class="text-amber-300 font-semibold">Overlap Zone</span>
+              <span class="text-[10px] text-slate-400 ml-auto">Shared / Joint</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-sm bg-sky-400 shadow shadow-sky-400/50 shrink-0"></span>
+              <span class="text-slate-100 font-medium">Vascular (Arterial)</span>
+              <span class="text-[10px] text-slate-400 ml-auto">Systemic</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-sm bg-indigo-400 shadow shadow-indigo-400/50 shrink-0"></span>
+              <span class="text-slate-200 font-medium">Vascular (Venous)</span>
+              <span class="text-[10px] text-slate-400 ml-auto">Deep / GSV</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- LIVE 3D PATHOLOGY SIMULATOR -->
+        <div class="pt-2 border-t border-slate-700/60">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">3D Pathology Overlay</div>
+          <div class="grid grid-cols-2 gap-1" id="pathology-btns">
+            <button type="button" data-path="none" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-700 text-white transition">Normal</button>
+            <button type="button" data-path="type_a" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">Type A (Card)</button>
+            <button type="button" data-path="type_b" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">Type B (Ovrlp)</button>
+            <button type="button" data-path="aaa" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-sky-300 hover:bg-sky-500/20 border border-sky-500/25 transition">AAA (Vasc)</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- PRESENTATION EXIT BUTTON -->
+      <button type="button" id="pres-exit-btn" class="hidden absolute top-3 right-3 z-30 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900/90 hover:bg-slate-800 text-white border border-slate-600 shadow-lg items-center gap-1.5">
+        Exit Presentation Mode
+      </button>
+
+      <!-- FLOATING LAYER TOGGLES (TOP-RIGHT OF 3D STAGE) -->
+      <div class="absolute top-3 right-3 z-20 flex flex-col gap-1.5 items-end" id="layer-toggles">
+        <button type="button" id="tog-body" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-sky-300 border-sky-500/40 hover:bg-slate-800/90 transition">Body Shell: ON</button>
+        <button type="button" id="tog-skeleton" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-slate-200 border-slate-500/40 hover:bg-slate-800/90 transition">Skeleton &amp; Organs: ON</button>
+        <button type="button" id="tog-veins" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-indigo-300 border-indigo-500/40 hover:bg-slate-800/90 transition">Venous Tree: ON</button>
+        <button type="button" id="tog-zones" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-amber-300 border-amber-500/40 hover:bg-slate-800/90 transition">Ishimaru Z0–11: ON</button>
+        <button type="button" id="tog-pulse" data-active="true" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-red-300 border-red-500/40 hover:bg-slate-800/90 transition">Heartbeat: ON</button>
+        <button type="button" id="tog-rotate" data-active="false" class="layer-btn px-2.5 py-1 rounded-lg text-[11px] font-medium glass text-slate-400 hover:bg-slate-800/90 transition">Auto-Rotate: OFF</button>
+      </div>
+
+      <!-- BOTTOM FLOATING CAMERA PRESET DOCK -->
+      <div class="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 max-w-[95%] overflow-x-auto custom-scroll">
+        <div class="glass rounded-2xl p-1.5 flex items-center gap-1 shadow-2xl whitespace-nowrap" id="camera-presets">
+          <button type="button" data-cam="full" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-700 text-white transition">Full Body</button>
+          <button type="button" data-cam="heart" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800/80 transition">Heart &amp; Root</button>
+          <button type="button" data-cam="arch" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-300 hover:bg-amber-500/15 transition">Arch &amp; Thoracic</button>
+          <button type="button" data-cam="taaa" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-300 hover:bg-amber-500/15 transition">Thoracoabdominal</button>
+          <button type="button" data-cam="carotid" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-300 hover:bg-sky-500/15 transition">Carotid &amp; Neck</button>
+          <button type="button" data-cam="limbs" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-300 hover:bg-sky-500/15 transition">Iliofemoral &amp; Limbs</button>
+        </div>
+      </div>
+
+      <!-- TOAST NOTIFICATION -->
+      <div id="toast" class="hidden fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xl"></div>
+    </section>
+
+    <!-- RIGHT: CLINICAL INSPECTOR & PROCEDURE EXPLORER -->
+    <aside id="side-panel" class="hidden md:flex flex-col w-full md:w-[410px] lg:w-[450px] shrink-0 bg-slate-950/95 border-l border-slate-800/90 h-full z-25 absolute md:relative inset-0 md:inset-auto">
+      <!-- PANEL TABS -->
+      <div class="flex items-center border-b border-slate-800 px-2 pt-2 gap-1 shrink-0 bg-slate-950">
+        <button type="button" data-tab="inspector" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-amber-400 text-white bg-slate-900/70 transition">Inspector</button>
+        <button type="button" data-tab="overlap" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Overlap Matrix</button>
+        <button type="button" data-tab="procedures" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Surgeries</button>
+        <button type="button" data-tab="governance" class="panel-tab flex-1 py-2 text-xs font-semibold rounded-t-lg border-b-2 border-transparent text-slate-400 hover:text-slate-200 transition">Why CTVS?</button>
+        <button type="button" id="btn-close-mobile" class="md:hidden px-2 py-1 text-slate-400 hover:text-white text-sm font-bold">✕</button>
+      </div>
+
+      <!-- TAB CONTENT AREA -->
+      <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-4 select-text" id="panel-body"></div>
+    </aside>
+  </main>
+
+  <script>
+  (function () {
+    'use strict';
+
+    // =========================================================================
+    // 1. REAL NIH HuBMAP VISIBLE HUMAN CT-DERIVED 3D GLB MODELS (CC BY 4.0)
+    // =========================================================================
+    const HRA_BASE = 'https://raw.githubusercontent.com/hubmapconsortium/ccf-3d-reference-object-library/f1a3a63f110e27ff0736047d52d04dba5d3087f9';
+    const REAL_CT_GLBS = {
+      body:  HRA_BASE + '/Assets/body4Mesh_1338.glb',
+      heart: HRA_BASE + '/VH_Male/v1.2/VH_M_Heart.glb',
+      lungs: HRA_BASE + '/VH_Male/v1.2/VH_M_Lung.glb'
+    };
+
+    const COLORS = {
+      cardiac: 0xdc2626,
+      overlap: 0xf59e0b,
+      vascular: 0x0284c7,
+      venous: 0x4f46e5
+    };
+
+    // =========================================================================
+    // 2. GROUNDED CLINICAL DATABASE (100% Tool-Verified 2022–2026 Sources)
+    // =========================================================================
+    const ANATOMY_DATA = {
+      heart_chambers: {
+        id: 'heart_chambers',
+        name: 'Heart Chambers & Myocardium',
+        specialty: 'cardiac',
+        badge: 'Cardiac Surgery Only',
+        ishimaru: null,
+        camera: 'heart',
+        summary: 'Right and left atria, atrial appendages, right and left ventricles, interatrial/interventricular septa, and ventricular myocardium.',
+        owner: 'Exclusive Cardiac Surgery domain (ABTS / ACGME Thoracic Surgery / Singapore MOH SAB Cardiothoracic Surgery).',
+        procedures: [
+          'Heart transplantation & heart-lung transplantation',
+          'LVAD / BiVAD durable mechanical circulatory support implantation',
+          'Septal myectomy for hypertrophic obstructive cardiomyopathy (HOCM)',
+          'Congenital ASD / VSD closure & complex repairs (e.g., Tetralogy of Fallot)',
+          'Post-MI ventricular septal rupture & free-wall rupture repair',
+          'Cardiac tumor resection (e.g., left atrial myxoma)'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'ABMS American Board of Thoracic Surgery', url: 'https://abms.org/member-board/american-board-of-thoracic-surgery/' },
+          { label: 'ACGME 2025 Thoracic Surgery Requirements', url: 'https://www.acgme.org/globalassets/pfassets/programrequirements/2025-reformatted-requirements/461_thoracicsurgeryintegrated_2025_reformatted.pdf' },
+          { label: 'NHCS Cardiothoracic Surgery', url: 'https://www.nhcs.com.sg/our-specialties/cardiothoracic-surgery' }
+        ]
+      },
+      heart_valves: {
+        id: 'heart_valves',
+        name: 'Heart Valves (Aortic, Mitral, Tricuspid, Pulmonary)',
+        specialty: 'cardiac',
+        badge: 'Cardiac Surgery (Heart Team for TAVR)',
+        ishimaru: null,
+        camera: 'heart',
+        summary: 'All four intracardiac valves governing unidirectional blood flow through the heart chambers.',
+        owner: 'Exclusive surgical domain of Cardiac Surgeons; transcatheter valve therapy (TAVR/TAVI) is shared with Interventional Cardiology via the Heart Team.',
+        procedures: [
+          'Surgical Aortic Valve Replacement (SAVR) & valve repair',
+          'Mitral valve repair & replacement (sternotomy or minimally invasive/robotic)',
+          'Tricuspid & pulmonary valve repair/replacement',
+          'SAVR after TAVR (prosthetic explantation & redo surgery)',
+          'Heart Team TAVR / TAVI (71% of cardiac surgeons actively involved in 2025 SFCTCV survey)'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: '2025 ESC/EACTS Valvular Heart Disease Guidelines', url: 'https://pubmed.ncbi.nlm.nih.gov/40878295/' },
+          { label: 'STS Adult Cardiac Surgery (2026)', url: 'https://www.sts.org/practice-area/adult-cardiac' }
+        ]
+      },
+      coronaries: {
+        id: 'coronaries',
+        name: 'Epicardial Coronary Arteries',
+        specialty: 'cardiac',
+        badge: 'Cardiac Surgery Only',
+        ishimaru: null,
+        camera: 'heart',
+        summary: 'Left main, left anterior descending (LAD), left circumflex (LCx), and right coronary artery (RCA) supplying the myocardium.',
+        owner: 'Surgical revascularization is exclusively Cardiac Surgery (percutaneous stenting/PCI is Interventional Cardiology). Vascular surgery explicitly excludes vessels intrinsic to the heart.',
+        procedures: [
+          'Coronary Artery Bypass Grafting (CABG — on-pump, off-pump, minimally invasive/robotic)',
+          'Internal mammary artery (IMA), radial artery, and endoscopic saphenous vein conduit harvesting',
+          'Anomalous coronary artery unroofing / reimplantation'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'ACGME 2026 Vascular Surgery (Excludes Heart)', url: 'https://www.acgme.org/globalassets/pfassets/programrequirements/2026-prs/451_vascularsurgeryintegratedindependent_2026.pdf' },
+          { label: 'MOH/SAB Cardiothoracic Surgery STR (2026)', url: 'https://isomer-user-content.by.gov.sg/91/f13720d2-b82d-4408-80bf-2139ebe400d1/Cardiothoracic%20Surgery%20%E2%80%93%20Specialty%20Training%20Requirement%20(6%20Jul%202026).pdf' }
+        ]
+      },
+      pericardium: {
+        id: 'pericardium',
+        name: 'Pericardium & Atrial Conduction Substrate',
+        specialty: 'cardiac',
+        badge: 'Cardiac Surgery Only',
+        ishimaru: null,
+        camera: 'heart',
+        summary: 'Fibrous/serous pericardial sac enclosing the heart and arrhythmogenic atrial myocardium targeted in surgical ablation.',
+        owner: 'Exclusive Cardiac / Cardiothoracic Surgery domain.',
+        procedures: [
+          'Cox-Maze procedure (standalone or concomitant surgical AFib ablation)',
+          'Left atrial appendage (LAA) obliteration or clipping',
+          'Pericardiectomy (constrictive pericarditis) & pericardial window creation'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'STS 2026 POAF Clinical Practice Guidelines', url: 'https://static1.squarespace.com/static/5b520c2b372b96a48d4b6ce0/t/6a0309a666df1b3bc31d830f/1778583974865/STS+2026+Clinical+Practice+Guidelines+for+the+Prevention+and+Treatment+of+New-Onset+Postoperative+Atrial+Fibrillation+after+Cardiac+Surgery.pdf' },
+          { label: 'ABMS ABTS', url: 'https://abms.org/member-board/american-board-of-thoracic-surgery/' }
+        ]
+      },
+      pulmonary_trunk: {
+        id: 'pulmonary_trunk',
+        name: 'Proximal Pulmonary Trunk & Arteries',
+        specialty: 'cardiac',
+        badge: 'Cardiac Surgery Only',
+        ishimaru: null,
+        camera: 'heart',
+        summary: 'Main pulmonary artery emerging from the right ventricle, proximal left/right pulmonary arteries, and ductus arteriosus.',
+        owner: 'Exclusive Cardiac Surgery domain (requires median sternotomy and frequently cardiopulmonary bypass).',
+        procedures: [
+          'Surgical pulmonary embolectomy & pulmonary thromboendarterectomy (CTEPH)',
+          'Patent ductus arteriosus (PDA) ligation',
+          'Truncus arteriosus & right ventricular outflow tract (RVOT) reconstruction'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'ACGME 2025 Thoracic Surgery', url: 'https://www.acgme.org/globalassets/pfassets/programrequirements/2025-reformatted-requirements/461_thoracicsurgeryintegrated_2025_reformatted.pdf' }
+        ]
+      },
+      aorta_z0ab: {
+        id: 'aorta_z0ab',
+        name: 'Aortic Root & Ascending Aorta (Zone 0A–0B)',
+        specialty: 'cardiac',
+        badge: 'Cardiac Surgery Only',
+        ishimaru: 'Ishimaru Zone 0A–0B',
+        camera: 'heart',
+        summary: 'From the aortic annulus through the sinuses of Valsalva (0A) to the distal right pulmonary artery (0B).',
+        owner: 'Exclusively Cardiac Surgery due to coronary ostia, aortic valve proximity, and mandatory cardiopulmonary bypass.',
+        procedures: [
+          'Bentall procedure (composite valve-graft aortic root replacement)',
+          'David procedure (valve-sparing aortic root reimplantation)',
+          'Ascending aortic & hemiarch replacement',
+          'Emergency open repair of Acute Type A Aortic Dissection (TAAD)'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: '2022 ACC/AHA Aortic Disease Guideline', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC9860464/' },
+          { label: '2024 EACTS/STS Aortic Organ Guidelines', url: 'https://academic.oup.com/ejcts/article/65/2/ezad426/7614462' }
+        ]
+      },
+      aorta_z0c: {
+        id: 'aorta_z0c',
+        name: 'Distal Ascending / Innominate Takeoff (Zone 0C)',
+        specialty: 'overlap',
+        badge: 'Overlap Zone — Proximal Arch Border',
+        ishimaru: 'Ishimaru Zone 0C',
+        camera: 'arch',
+        summary: 'Distal right pulmonary artery to the distal edge of the innominate (brachiocephalic) artery origin — where pure Cardiac territory transitions into the Joint Aortic Overlap.',
+        owner: 'Cardiac Surgery for all open repairs; Joint Aortic Team (Cardiac + Vascular ± IR) for total endovascular arch or ascending TEVAR.',
+        procedures: [
+          'Open hemiarch / total arch replacement (Cardiac)',
+          'Total endovascular arch repair (e.g., Terumo RelayBranch, Gore TBE)',
+          'Ascending TEVAR (aT-EVAR) in prohibitive-risk patients (ESVS 2025 consensus)'
+        ],
+        overlapRule: {
+          open: 'Cardiac Surgery (median sternotomy, CPB, hypothermic circulatory arrest).',
+          endo: 'Joint Aortic Team (Cardiac + Vascular ± IR) in a hybrid OR; bilateral carotid cutdowns performed by Vascular or Cardiac.',
+          joint: 'Mandatory Multidisciplinary Aortic Team decision (Class I, 2024 EACTS/STS & 2022 ACC/AHA).'
+        },
+        sources: [
+          { label: 'The Aortic Team Model (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11219130/' },
+          { label: 'ESVS 2025 Consensus on Ascending TEVAR', url: 'https://www.researchgate.net/publication/391951580_European_Society_for_Vascular_Surgery_ESVS_2025_Clinical_Practice_Consensus_Statement_on_Ascending_Thoracic_Endovascular_Aortic_Repair_aT-EVAR' }
+        ]
+      },
+      aorta_z1_2: {
+        id: 'aorta_z1_2',
+        name: 'Aortic Arch (Ishimaru Zones 1 & 2)',
+        specialty: 'overlap',
+        badge: 'High-Intensity Overlap Zone',
+        ishimaru: 'Ishimaru Zones 1–2',
+        camera: 'arch',
+        summary: 'Zone 1 spans distal innominate to distal left common carotid (LCCA); Zone 2 spans distal LCCA to distal left subclavian artery (LSA).',
+        owner: 'Divided cleanly by Open vs. Hybrid/Endovascular approach — the signature collaboration zone of modern Aortic Centers.',
+        procedures: [
+          'Total Arch Replacement & Frozen Elephant Trunk (FET) — Class IIa EACTS/STS',
+          'Hybrid Arch Debranching (Type I–III) + Zone 0–2 TEVAR',
+          'Single-branched TEVAR (Gore TBE) & LCCA–LSA bypass/transposition'
+        ],
+        overlapRule: {
+          open: 'Cardiac Surgery performs Total Arch Replacement & Frozen Elephant Trunk (FET) with selective antegrade cerebral perfusion.',
+          endo: 'Vascular Surgery (majority in US data) or Cardiac/Joint Team performs Zone 2 TEVAR, branched endografts, and cervical LCCA–LSA bypass.',
+          joint: 'Staged FET (Cardiac) creates a stable proximal landing zone for downstream TEVAR / F-BEVAR (Vascular).'
+        },
+        sources: [
+          { label: '2024 EACTS/STS Aortic Organ Guidelines', url: 'https://secce.es/en/eacts-sts-2024-guidelines-for-the-aortic-organ-innovations-and-key-points/' },
+          { label: 'Multi-center TBE-TEVAR Experience (2025)', url: 'https://www.ovid.com/00005397-202504000-00007' }
+        ]
+      },
+      aorta_z3_4: {
+        id: 'aorta_z3_4',
+        name: 'Descending Thoracic Aorta (Zones 3 & 4)',
+        specialty: 'overlap',
+        badge: 'True Overlap — Vascular Endo / Cardiac Open',
+        ishimaru: 'Ishimaru Zones 3–4',
+        camera: 'arch',
+        summary: 'Zone 3 is the first 2 cm distal to the LSA (aortic isthmus / T4); Zone 4 extends to the mid-descending thoracic aorta (T6).',
+        owner: 'TEVAR is first-line for degenerative DTA aneurysms (≥5.5 cm), complicated Type B dissection, and Grade III–IV blunt trauma; Vascular performs ~67.2% of TEVARs vs. 19.7% Cardiac in US multi-hospital data.',
+        procedures: [
+          'TEVAR (first-line for DTA aneurysm, complicated TBAD, Grade III–IV BTAI)',
+          'PETTICOAT / STABILISE distal bare-metal membrane stabilization (Class IIa)',
+          'Open DTA repair with Left Heart Bypass or DHCA (mandatory in Marfan/Loeys-Dietz/vEDS)'
+        ],
+        overlapRule: {
+          open: 'Cardiac Surgery or Tandem Cardiac + Vascular (left thoracotomy with left heart bypass or DHCA; Class I for connective tissue disease).',
+          endo: 'Vascular Surgery leads (~67.2% of TEVARs in 82-hospital Illinois study), with Cardiac Surgery (~19.7%) also credentialed.',
+          joint: 'Complicated TBAD unsuitable for TEVAR escalates to Cardiac Surgery for Frozen Elephant Trunk (FET).'
+        },
+        sources: [
+          { label: 'Illinois 82-Hospital Endovascular Outcomes (2022)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8885887/' },
+          { label: 'ESVS 2026 DTA & TAAA Guidelines', url: 'https://pubmed.ncbi.nlm.nih.gov/41448425/' },
+          { label: 'SVS 2026 Blunt Thoracic Aortic Injury Update', url: 'https://vascular.org/news-advocacy/articles-press-releases/society-vascular-surgery-releases-clinical-practice-guideline' }
+        ]
+      },
+      aorta_z5_8: {
+        id: 'aorta_z5_8',
+        name: 'Thoracoabdominal Aorta (Zones 5–8)',
+        specialty: 'overlap',
+        badge: 'True Overlap — Tandem Open / Vascular F-BEVAR',
+        ishimaru: 'Ishimaru Zones 5–8',
+        camera: 'taaa',
+        summary: 'Spans mid-DTA (T6) across the diaphragm through the celiac (Z5–6), SMA (Z7), and renal arteries (Z8) — Crawford Extents I–V TAAA.',
+        owner: 'Open Extent I–III repairs are performed in tandem (Cardiac + Vascular) at multidisciplinary centers; F/BEVAR is predominantly Vascular (~69.7%).',
+        procedures: [
+          'Fenestrated / Branched EVAR (F/BEVAR) — equivalent to open in suitable anatomy (EACTS/STS Class IIa)',
+          'Open TAAA repair (Crawford Extents I–III) with left heart bypass / DHCA & visceral reimplantation',
+          'Open juxtarenal / Extent IV TAAA repair (retroperitoneal clamp-and-sew)'
+        ],
+        overlapRule: {
+          open: 'Tandem Cardiac (left heart bypass / DHCA) + Vascular (retroperitoneal exposure, visceral/renal reimplantation) for Extents I–III; Vascular alone for Extent IV.',
+          endo: 'Vascular Surgery performs ~69.7% of F/BEVARs vs. 14.5% Cardiac (Illinois data).',
+          joint: 'ACC/AHA recommends referral to high-volume centers (≥30–40 aortic procedures/year).'
+        },
+        sources: [
+          { label: 'The Aortic Team Model (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11219130/' },
+          { label: 'Illinois Endovascular Study (2022)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8885887/' },
+          { label: 'Long-term f/bEVAR Outcomes (2026)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC13344400/' }
+        ]
+      },
+      supra_aortic: {
+        id: 'supra_aortic',
+        name: 'Supra-Aortic Trunks & Axillary Access',
+        specialty: 'overlap',
+        badge: 'Overlap — Intrathoracic Trunks & Impella/TAVR Access',
+        ishimaru: 'Arch Branches',
+        camera: 'carotid',
+        summary: 'Innominate artery, proximal left common carotid, proximal left subclavian, and axillary artery conduits used for cardiac support.',
+        owner: 'Shared territory: intrathoracic proximal trauma requires sternotomy (Cardiac), while cervical debranching & endovascular stenting are Vascular; axillary Impella 5.0/5.5 cutdowns are performed by either.',
+        procedures: [
+          'Surgical axillary artery cutdown + 8–10 mm Dacron graft for Impella 5.0 / 5.5',
+          'Alternative-access subclavian/axillary or brachiocephalic TAVR (~20% of TAVR candidates)',
+          'Hybrid arch cervical debranching (carotid–subclavian / carotid–carotid bypass)',
+          'Blunt or penetrating innominate / proximal subclavian trauma repair'
+        ],
+        overlapRule: {
+          open: 'Cardiac Surgery for median sternotomy control of innominate/proximal arch trunks; Cardiac or Vascular for axillary Impella/TAVR conduit.',
+          endo: 'Vascular Surgery for covered stenting of subclavian trauma and cervical debranching prior to Zone 1–2 TEVAR.',
+          joint: 'Coordinated Heart-Vascular exposure when sternotomy and cervical/axillary incisions are both required.'
+        },
+        sources: [
+          { label: 'Axillary Impella 5.5 Surgical Access (2023)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10543652/' },
+          { label: 'ESVS 2025 Vascular Trauma Guidelines', url: 'https://pubmed.ncbi.nlm.nih.gov/39809666/' }
+        ]
+      },
+      cavo_atrial_ivc: {
+        id: 'cavo_atrial_ivc',
+        name: 'Supradiaphragmatic / Cavo-Atrial IVC',
+        specialty: 'overlap',
+        badge: 'Overlap — Level III–IV Tumor Thrombus',
+        ishimaru: 'Venous Overlap',
+        camera: 'taaa',
+        summary: 'Retrohepatic and supradiaphragmatic inferior vena cava entering the right atrium — classic oncovascular overlap in Mayo Level III–IV Renal Cell Carcinoma.',
+        owner: 'Multidisciplinary Oncovascular Team: Urology + Hepatobiliary + Vascular Surgery + Cardiac Surgery.',
+        procedures: [
+          'Radical nephrectomy + IVC cavotomy & thrombectomy (Mayo Level III–IV RCC)',
+          'IVC reconstruction (bovine pericardial patch or ePTFE interposition graft if >50% narrowing)',
+          'Cardiopulmonary bypass (CPB) ± DHCA & right atriotomy for Level IV intra-atrial thrombus',
+          'Emerging percutaneous AngioVac downstaging (2025) to avoid sternotomy/CPB in select cases'
+        ],
+        overlapRule: {
+          open: 'Vascular Surgery controls & reconstructs the IVC; Cardiac Surgery provides sternotomy, CPB ± DHCA, and right atriotomy for Level IV thrombi.',
+          endo: 'Percutaneous TEE-guided AngioVac debulking (2025) can convert Level III–IV to infradiaphragmatic Level I–II, avoiding Cardiac CPB.',
+          joint: 'High-volume centers often manage Level III without CPB (liver piggyback mobilization) with Cardiac on standby for intraoperative PE.'
+        },
+        sources: [
+          { label: 'Open Surgical Management of RCC IVC Thrombus (2026)', url: 'https://www.mdpi.com/2072-6694/18/7/1080' },
+          { label: 'AUA News: AngioVac Downstaging Without Cardiac Surgery (June 2025)', url: 'https://auanews.net/issues/articles/2025/june-2025/a-new-method-for-treating-level-iii-and-iv-renal-cell-carcinoma-tumor-thrombus-without-cardiac-surgery' }
+        ]
+      },
+      femoral_access: {
+        id: 'femoral_access',
+        name: 'Iliofemoral Large-Bore Access Zone (CFA/SFA)',
+        specialty: 'overlap',
+        badge: 'Overlap — TAVR, VA-ECMO & MCS Access/Bailout',
+        ishimaru: 'Zone 11 / CFA',
+        camera: 'limbs',
+        summary: 'Common femoral and proximal superficial femoral arteries serving as the primary conduit for structural heart devices, VA-ECMO, Impella CP, and peripheral CPB.',
+        owner: 'Percutaneous access is shared (Cardiac / IC / Intensivists); open cutdowns, distal perfusion conduits, and limb-ischemia bailout are led by Vascular Surgery (or Cardiac in postcardiotomy units).',
+        procedures: [
+          'Peripheral VA-ECMO cannulation, open SFA distal perfusion cannula (DPC), & end-to-side T-grafts',
+          'Open femoral decannulation with thromboendarterectomy & patch angioplasty',
+          'Transfemoral TAVR & Impella CP vascular complication bailout (dissection, rupture, closure failure)',
+          '4-compartment calf / 3-compartment thigh fasciotomy for ECMO limb ischemia'
+        ],
+        overlapRule: {
+          open: 'Vascular Surgery handles open SFA cutdown for failed percutaneous DPC, open decannulation/patch repair, embolectomy, and fasciotomy.',
+          endo: 'Cardiac/IC perform percutaneous access & closure (ProGlide fails in ~10%); VA-ECMO carries 10–30% vascular complications & 12.6% ALI.',
+          joint: 'TAVR femoral bailout (2025 SFCTCV survey): 33% call Vascular, 34% call Cardiac, 33% have Cardiac already scrubbed.'
+        },
+        sources: [
+          { label: 'VA-ECMO Vascular Complications Review (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11396245/' },
+          { label: 'SFCTCV Nationwide TAVR Survey (2025)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11938354/' }
+        ]
+      },
+      carotid_arteries: {
+        id: 'carotid_arteries',
+        name: 'Extracranial Carotid & Vertebral Arteries',
+        specialty: 'vascular',
+        badge: 'Vascular Primary (Overlap in Concomitant CABG)',
+        ishimaru: null,
+        camera: 'carotid',
+        summary: 'Common, internal, and external carotid arteries, carotid body, and extracranial vertebral arteries supplying the brain.',
+        owner: 'Primary Vascular Surgery territory. Becomes a coordinated overlap in patients needing both carotid revascularization and CABG, or transcarotid TAVR.',
+        procedures: [
+          'Carotid Endarterectomy (CEA) for stroke prevention',
+          'Transcarotid Artery Revascularization (TCAR) with dynamic flow reversal',
+          'Transfemoral carotid stenting (TF-CAS) & carotid body tumor resection',
+          'Synchronous CEA (Vascular) + CABG (Cardiac) for 50–99% symptomatic or >70% bilateral stenosis'
+        ],
+        overlapRule: {
+          open: 'In concomitant disease: Vascular performs CEA first, followed immediately by Cardiac performing CABG under the same anesthetic.',
+          endo: 'Staged TCAR/CAS (Vascular) before CABG requires balancing DAPT bleeding (5.9% chest reopening) vs. DAPT interruption stroke/death (13.4%).',
+          joint: 'Transcarotid TAVR surgical cutdowns are divided between Vascular and Cardiac per institutional Heart Team.'
+        },
+        sources: [
+          { label: 'SVS Clinical Practice Guidelines', url: 'https://vascular.org/vascular-specialists/practice-and-quality/clinical-guidelines/clinical-guidelines-and-reporting' },
+          { label: 'Carotid Interventions in CABG Patients (2024)', url: 'https://www.mdpi.com/2077-0383/13/11/3019' },
+          { label: 'Transcarotid TAVR Review (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11485771/' }
+        ]
+      },
+      upper_limb: {
+        id: 'upper_limb',
+        name: 'Upper Extremity Arteries, TOS & Dialysis Access',
+        specialty: 'vascular',
+        badge: 'Vascular Surgery Only',
+        ishimaru: null,
+        camera: 'carotid',
+        summary: 'Distal subclavian, axillary, brachial, radial, and ulnar arteries, thoracic outlet neurovascular bundle, and hemodialysis AV conduits.',
+        owner: 'Exclusive Vascular Surgery domain under ACGME 2026 Vascular Surgery requirements.',
+        procedures: [
+          'Arteriovenous fistula (AVF) & AV graft (AVG) creation and salvage for hemodialysis',
+          'First rib resection & scalenectomy for neurogenic/venous/arterial Thoracic Outlet Syndrome (TOS)',
+          'Upper extremity bypass, thromboembolectomy, and trauma repair'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'ACGME 2026 Vascular Surgery Program Requirements', url: 'https://www.acgme.org/globalassets/pfassets/programrequirements/2026-prs/451_vascularsurgeryintegratedindependent_2026.pdf' }
+        ]
+      },
+      visceral_renal: {
+        id: 'visceral_renal',
+        name: 'Visceral & Renal Arteries',
+        specialty: 'vascular',
+        badge: 'Vascular Surgery Primary',
+        ishimaru: 'Zones 6–8 Branches',
+        camera: 'taaa',
+        summary: 'Celiac trunk, superior mesenteric artery (SMA), inferior mesenteric artery (IMA), and bilateral renal arteries.',
+        owner: 'Primary Vascular Surgery domain (shared only during open Extent I–III TAAA visceral patch reconstruction).',
+        procedures: [
+          'Celiac, SMA, and renal angioplasty & stenting',
+          'Open mesenteric bypass & Retrograde Open Mesenteric Stenting (ROMS)',
+          'Visceral artery aneurysm repair & median arcuate ligament release'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'ESVS 2025 Mesenteric & Renal Guidelines (102 Recs)', url: 'https://pubmed.ncbi.nlm.nih.gov/40513642/' }
+        ]
+      },
+      aorta_z9: {
+        id: 'aorta_z9',
+        name: 'Infrarenal Abdominal Aorta (Ishimaru Zone 9)',
+        specialty: 'vascular',
+        badge: 'Vascular Surgery Primary',
+        ishimaru: 'Ishimaru Zone 9',
+        camera: 'taaa',
+        summary: 'Abdominal aorta from below the most distal renal artery down to the aortic bifurcation (L4 level).',
+        owner: 'Open AAA repair is almost exclusively Vascular Surgery; standard EVAR is predominantly Vascular (~59% vs. 20% Cardiac, 18% IC, 3% IR in Illinois data).',
+        procedures: [
+          'Endovascular Aneurysm Repair (EVAR) for infrarenal AAA',
+          'Open transperitoneal or retroperitoneal AAA repair',
+          'Aortobifemoral bypass for aortoiliac occlusive disease (Leriche syndrome)',
+          'Aortic graft infection explantation & reconstruction (ESVS 2026 VGEI)'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'Illinois Endovascular Study (2022)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8885887/' },
+          { label: 'ESVS 2026 Vascular Graft Infection Guidelines', url: 'https://esvs.org/esvs-vgei-guidelines/' }
+        ]
+      },
+      iliac_z10_11: {
+        id: 'iliac_z10_11',
+        name: 'Iliac Arteries (Ishimaru Zones 10 & 11)',
+        specialty: 'vascular',
+        badge: 'Vascular Surgery Only',
+        ishimaru: 'Ishimaru Zones 10–11',
+        camera: 'limbs',
+        summary: 'Common iliac (Zone 10), internal iliac, and external iliac (Zone 11) arteries supplying the pelvis and lower extremities.',
+        owner: 'Vascular Surgery domain for aneurysms, occlusive disease, and surgical iliac conduits.',
+        procedures: [
+          'Iliac branch endoprosthesis (IBE) & EVAR iliac limb extensions',
+          'Iliofemoral angioplasty, stenting, and surgical endoconduits',
+          'Anterior spine surgical vascular exposure (retroperitoneal mobilization)'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'Multi-Class Aortic Segmentation / Zones (2025)', url: 'https://arxiv.org/html/2502.05330v1' },
+          { label: 'ACGME 2026 Vascular Surgery', url: 'https://www.acgme.org/globalassets/pfassets/programrequirements/2026-prs/451_vascularsurgeryintegratedindependent_2026.pdf' }
+        ]
+      },
+      lower_limb: {
+        id: 'lower_limb',
+        name: 'Lower Extremity Arteries (Fem-Pop-Tibial)',
+        specialty: 'vascular',
+        badge: 'Vascular Surgery Only',
+        ishimaru: null,
+        camera: 'limbs',
+        summary: 'Superficial femoral, profunda femoris, popliteal, anterior tibial, posterior tibial, and pedal arteries.',
+        owner: 'Exclusive Vascular Surgery domain for peripheral arterial disease (PAD) and chronic limb-threatening ischemia (CLTI).',
+        procedures: [
+          'Femoral–popliteal & femoral–tibial surgical bypass (autologous vein or prosthetic)',
+          'Peripheral angioplasty, drug-coated balloons, stenting, atherectomy & intravascular lithotripsy (IVL)',
+          'Femoral endarterectomy & acute limb ischemia thromboembolectomy',
+          'Diabetic foot limb salvage & major/minor amputations'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'SVS Clinical Practice Guidelines (PAD/CLTI 2025)', url: 'https://vascular.org/vascular-specialists/practice-and-quality/clinical-guidelines/clinical-guidelines-and-reporting' }
+        ]
+      },
+      venous_system: {
+        id: 'venous_system',
+        name: 'Infradiaphragmatic IVC & Deep/Superficial Veins',
+        specialty: 'venous',
+        badge: 'Vascular Surgery Only',
+        ishimaru: null,
+        camera: 'limbs',
+        summary: 'Infradiaphragmatic IVC, iliac veins (May-Thurner compression site), femoral/popliteal deep veins, and great/small saphenous superficial veins.',
+        owner: 'Vascular Surgery domain (excluding supradiaphragmatic cavo-atrial tumor thrombus overlap).',
+        procedures: [
+          'Iliocaval venous stenting for May-Thurner syndrome & post-thrombotic obstruction',
+          'Catheter-directed thrombolysis & mechanical thrombectomy for iliofemoral DVT',
+          'IVC filter placement & retrieval',
+          'Endovenous thermal/non-thermal ablation & phlebectomy for varicose veins'
+        ],
+        overlapRule: null,
+        sources: [
+          { label: 'SVS Varicose Veins & Venous Guidelines', url: 'https://vascular.org/vascular-specialists/practice-and-quality/clinical-guidelines/clinical-guidelines-and-reporting' },
+          { label: 'ACGME 2026 Vascular Surgery', url: 'https://www.acgme.org/globalassets/pfassets/programrequirements/2026-prs/451_vascularsurgeryintegratedindependent_2026.pdf' }
+        ]
+      }
+    };
+
+    const OVERLAP_SCENARIOS = [
+      {
+        id: 'sc_taad',
+        title: 'Acute Type A Aortic Dissection (TAAD)',
+        targetId: 'aorta_z0ab',
+        camera: 'heart',
+        pathology: 'type_a',
+        zone: 'Zone 0A–0C (+ Arch)',
+        open: 'Cardiac Surgery (mandatory emergency ascending/hemiarch replacement; Frozen Elephant Trunk if tear in arch/proximal DTA).',
+        endo: 'Not primary (open repair is standard of care).',
+        joint: 'Vascular Surgery consulted for persistent distal malperfusion (branch stenting/fenestration) and long-term TAAA surveillance.',
+        source: { label: '2024 EACTS/STS Aortic Organ Guidelines', url: 'https://secce.es/en/eacts-sts-2024-guidelines-for-the-aortic-organ-innovations-and-key-points/' }
+      },
+      {
+        id: 'sc_tbad',
+        title: 'Acute Type B & Non-A Non-B Dissection',
+        targetId: 'aorta_z3_4',
+        camera: 'arch',
+        pathology: 'type_b',
+        zone: 'Zones 2–4',
+        open: 'Cardiac Surgery performs Frozen Elephant Trunk (FET) if anatomy is unsuitable for TEVAR, entry tear is in arch (E2), or connective tissue disease is present.',
+        endo: 'Vascular Surgery / Joint Aortic Team performs emergency TEVAR (± PETTICOAT/STABILISE bare-metal stenting, Class IIa) for complicated TBAD.',
+        joint: 'Guideline divergence on uncomplicated TBAD: 2024 ESC suggests subacute TEVAR (15–90d, Class IIa); 2026 ESVS maintains medical therapy as standard.',
+        source: { label: 'ESVS 2026 DTA/TAAA Guidelines', url: 'https://pubmed.ncbi.nlm.nih.gov/41448425/' }
+      },
+      {
+        id: 'sc_arch',
+        title: 'Aortic Arch Aneurysm (Open vs. Hybrid vs. Endoarch)',
+        targetId: 'aorta_z1_2',
+        camera: 'arch',
+        pathology: 'none',
+        zone: 'Zones 0C–2',
+        open: 'Cardiac Surgery performs Total Arch Replacement & Frozen Elephant Trunk (FET) under CPB + selective antegrade cerebral perfusion.',
+        endo: 'Joint Aortic Team (Cardiac + Vascular ± IR) deploys branched endoarch (Gore TBE, RelayBranch) or Type I–III Hybrid Debranching + TEVAR.',
+        joint: 'Vascular handles cervical debranching (carotid–subclavian/carotid–carotid bypass) and staged downstream TEVAR after Cardiac FET.',
+        source: { label: 'The Aortic Team Model (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11219130/' }
+      },
+      {
+        id: 'sc_taaa',
+        title: 'Descending Thoracic (DTA) & Thoracoabdominal (TAAA)',
+        targetId: 'aorta_z5_8',
+        camera: 'taaa',
+        pathology: 'none',
+        zone: 'Zones 3–8 (Crawford I–V)',
+        open: 'Tandem Cardiac (left heart bypass / DHCA) + Vascular (retroperitoneal exposure, visceral/renal reimplantation) for Extents I–III; Vascular for Extent IV.',
+        endo: 'Vascular Surgery performs 67.2% of TEVARs & 69.7% of F-BEVARs vs. 19.7% & 14.5% Cardiac (Illinois 82-hospital data).',
+        joint: 'Open repair remains Class I for connective tissue disease (Marfan, Loeys-Dietz, vEDS); F/BEVAR is equivalent in suitable anatomy (EACTS/STS Class IIa).',
+        source: { label: 'Illinois Endovascular Outcomes (2022)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8885887/' }
+      },
+      {
+        id: 'sc_ecmo',
+        title: 'VA-ECMO & Impella Peripheral Access / Bailout',
+        targetId: 'femoral_access',
+        camera: 'limbs',
+        pathology: 'none',
+        zone: 'CFA / SFA / Axillary',
+        open: 'Vascular Surgery performs open SFA cutdown for distal perfusion cannula (DPC), femoral T-grafts, open decannulation/patch angioplasty, and 4-compartment fasciotomy.',
+        endo: 'Cardiac / IC / Intensivists place percutaneous VA-ECMO & Impella CP; Cardiac or Vascular performs surgical axillary cutdown (8–10 mm Dacron graft) for Impella 5.0/5.5.',
+        joint: 'VA-ECMO carries 10–30% vascular complications & 12.6% acute limb ischemia; prophylactic DPC cuts ALI by ~16% (OR 0.31).',
+        source: { label: 'VA-ECMO Vascular Complications Review (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11396245/' }
+      },
+      {
+        id: 'sc_tavr',
+        title: 'TAVR / TAVI Large-Bore & Alternative Access',
+        targetId: 'femoral_access',
+        camera: 'limbs',
+        pathology: 'none',
+        zone: 'Iliofemoral / Carotid / Subclavian',
+        open: 'Alternative-access (~20% of candidates): Transcarotid & axillary cutdowns divided between Vascular and Cardiac; transapical/brachiocephalic = Cardiac.',
+        endo: 'Transfemoral TAVR performed percutaneously by Interventional Cardiology & Cardiac Surgery (71% active Cardiac involvement in 2025 SFCTCV survey).',
+        joint: 'Femoral vascular bailout split evenly across centers: 33% call Vascular, 34% call Cardiac, 33% have Cardiac already scrubbed.',
+        source: { label: 'SFCTCV Nationwide TAVR Survey (2025)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11938354/' }
+      },
+      {
+        id: 'sc_carotid_cabg',
+        title: 'Concomitant Carotid Stenosis + Coronary Disease',
+        targetId: 'carotid_arteries',
+        camera: 'carotid',
+        pathology: 'none',
+        zone: 'Extracranial Carotid + Coronaries',
+        open: 'Synchronous CEA (Vascular) immediately followed by CABG (Cardiac) under one anesthetic for 50–99% symptomatic or >70% bilateral stenosis.',
+        endo: 'Staged TCAR or TF-CAS (Vascular) prior to CABG; requires careful DAPT bridging (stopping DAPT = 13.4% death/stroke; operating on DAPT = 5.9% chest reopening).',
+        joint: 'Joint Vascular + Cardiac timing decision per 2023 ESVS / 2022 SVS guidelines.',
+        source: { label: 'Carotid Interventions in CABG (2024)', url: 'https://www.mdpi.com/2077-0383/13/11/3019' }
+      },
+      {
+        id: 'sc_ivc',
+        title: 'Level III–IV RCC Cavo-Atrial IVC Tumor Thrombus',
+        targetId: 'cavo_atrial_ivc',
+        camera: 'taaa',
+        pathology: 'none',
+        zone: 'Retrohepatic / Cavo-Atrial IVC',
+        open: 'Urology (nephrectomy) + Hepatobiliary (liver mobilization) + Vascular (IVC cavotomy & patch/ePTFE graft) + Cardiac (sternotomy, CPB ± DHCA, right atriotomy for Level IV).',
+        endo: 'Emerging 2025 percutaneous TEE-guided AngioVac aspiration can downstage Level III–IV thrombus below hepatic veins, avoiding CPB/Cardiac Surgery.',
+        joint: 'High-volume centers often manage Level III without CPB with Cardiac on standby for intraoperative pulmonary embolism (1.5–3.4% incidence).',
+        source: { label: 'RCC IVC Thrombus Management (2026)', url: 'https://www.mdpi.com/2072-6694/18/7/1080' }
+      }
+    ];
+
+    const PROCEDURE_DIRECTORY = {
+      cardiac: [
+        { cat: 'Coronary Revascularization', items: 'CABG (on-pump, off-pump, robotic/minimally invasive), IMA/radial/vein harvesting' },
+        { cat: 'Valvular Heart Disease', items: 'SAVR, mitral/tricuspid/pulmonary repair & replacement, SAVR after TAVR explant, Heart Team TAVR' },
+        { cat: 'Ascending Aorta & Root', items: 'Bentall composite root, David valve-sparing root, ascending/hemiarch/FET, Acute Type A dissection' },
+        { cat: 'Arrhythmia Surgery', items: 'Cox-Maze surgical AFib ablation (standalone or concomitant), LAA obliteration/clipping' },
+        { cat: 'Heart Failure & MCS', items: 'Heart & heart-lung transplantation, LVAD/BiVAD implantation, ECMO, IABP' },
+        { cat: 'Congenital & Structural', items: 'ASD/VSD closure, PDA ligation, Tetralogy of Fallot, septal myectomy (HOCM), post-MI VSR repair' },
+        { cat: 'Pericardial & Tumors', items: 'Pericardiectomy, pericardial window, cardiac tumor resection (atrial myxoma)' }
+      ],
+      vascular: [
+        { cat: 'Cerebrovascular', items: 'Carotid endarterectomy (CEA), TCAR flow-reversal stenting, TF-CAS, carotid body tumor resection' },
+        { cat: 'Aortic & Iliac Repair', items: 'EVAR, FEVAR/BEVAR, TEVAR (DTA, complicated TBAD, BTAI), open AAA/TAAA, aortic graft infection' },
+        { cat: 'PAD & Limb Salvage', items: 'Aortofemoral/fem-pop/fem-tibial bypass, angioplasty, stenting, atherectomy, IVL, CLTI amputations' },
+        { cat: 'Mesenteric & Renal', items: 'Open mesenteric bypass, ROMS, celiac/SMA/renal stenting, visceral aneurysm repair, MALS release' },
+        { cat: 'Dialysis Access', items: 'Arteriovenous fistula (AVF), AV graft (AVG), bioengineered conduits, fistula salvage/thrombectomy' },
+        { cat: 'Venous Disease', items: 'Endovenous ablation, phlebectomy, iliocaval stenting (May-Thurner), DVT thrombectomy, IVC filters' },
+        { cat: 'TOS, Trauma & Exposure', items: 'First rib resection & scalenectomy (TOS), vascular trauma repair, anterior spine vascular exposure' }
+      ]
+    };
+
+    // =========================================================================
+    // 3. THREE.JS SCENE + REAL NIH VISIBLE HUMAN CT GLB LOADER + TAPERED VESSELS
+    // =========================================================================
+    const canvas = document.getElementById('three-canvas');
+    const canvasWrap = document.getElementById('canvas-wrap');
+    const labelsLayer = document.getElementById('labels-layer');
+    const ctBadge = document.getElementById('ct-mesh-badge');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setClearColor(0x04070f, 1);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x04070f, 0.013);
+
+    const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 140);
+
+    // Surgical studio lighting
+    scene.add(new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 0.78));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.35);
+    keyLight.position.set(9, 14, 13);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+    fillLight.position.set(-11, 5, 9);
+    scene.add(fillLight);
+    const rimLight = new THREE.DirectionalLight(0xfef08a, 0.45);
+    rimLight.position.set(0, 7, -14);
+    scene.add(rimLight);
+
+    // Procedural organic tissue micro-texture
+    function createTissueBumpTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#808080';
+      ctx.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 800; i++) {
+        const y = Math.random() * 256;
+        const x = Math.random() * 256;
+        const w = 16 + Math.random() * 54;
+        const shade = 110 + Math.floor(Math.random() * 40);
+        ctx.fillStyle = `rgba(${shade},${shade},${shade},0.22)`;
+        ctx.fillRect(x, y, w, 1.5);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+    const tissueBump = createTissueBumpTexture();
+
+    // Subtle CT pedestal ring
+    const stageRing = new THREE.Mesh(
+      new THREE.RingGeometry(3.4, 3.52, 64),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    stageRing.rotation.x = -Math.PI / 2;
+    stageRing.position.y = -8.75;
+    scene.add(stageRing);
+
+    const gridHelper = new THREE.GridHelper(18, 24, 0x1e293b, 0x0b1220);
+    gridHelper.position.y = -8.78;
+    scene.add(gridHelper);
+
+    const rootGroup = new THREE.Group();
+    scene.add(rootGroup);
+
+    const bodyGroup = new THREE.Group();
+    const fallbackBodyGroup = new THREE.Group();
+    const realBodyGroup = new THREE.Group();
+    bodyGroup.add(fallbackBodyGroup);
+    bodyGroup.add(realBodyGroup);
+
+    const skeletonGroup = new THREE.Group();
+    const fallbackLungsGroup = new THREE.Group();
+    const realLungsGroup = new THREE.Group();
+    skeletonGroup.add(fallbackLungsGroup);
+    skeletonGroup.add(realLungsGroup);
+
+    const venousGroup = new THREE.Group();
+    const heartPulseGroup = new THREE.Group();
+    const fallbackHeartGroup = new THREE.Group();
+    const realHeartGroup = new THREE.Group();
+    heartPulseGroup.add(fallbackHeartGroup);
+    heartPulseGroup.add(realHeartGroup);
+
+    const pathologyGroup = new THREE.Group();
+    const customGlbGroup = new THREE.Group();
+
+    rootGroup.add(bodyGroup);
+    rootGroup.add(skeletonGroup);
+    rootGroup.add(venousGroup);
+    rootGroup.add(heartPulseGroup);
+    rootGroup.add(pathologyGroup);
+    rootGroup.add(customGlbGroup);
+
+    const interactiveMeshes = [];
+    const structureMeshes = {};
+
+    function registerMesh(mesh, structureId, specialty) {
+      mesh.userData = {
+        structureId,
+        specialty,
+        baseEmissiveIntensity: (mesh.material && mesh.material.emissiveIntensity !== undefined) ? mesh.material.emissiveIntensity : 0.16,
+        baseOpacity: (mesh.material && mesh.material.opacity !== undefined) ? mesh.material.opacity : 1.0
+      };
+      interactiveMeshes.push(mesh);
+      if (!structureMeshes[structureId]) structureMeshes[structureId] = [];
+      structureMeshes[structureId].push(mesh);
+      return mesh;
+    }
+
+    function makeTissueMat(hex, opts = {}) {
+      return new THREE.MeshStandardMaterial({
+        color: hex,
+        emissive: opts.emissive !== undefined ? opts.emissive : hex,
+        emissiveIntensity: opts.emissiveIntensity !== undefined ? opts.emissiveIntensity : 0.16,
+        roughness: opts.roughness !== undefined ? opts.roughness : 0.28,
+        metalness: 0.08,
+        bumpMap: tissueBump,
+        bumpScale: opts.bumpScale !== undefined ? opts.bumpScale : 0.018,
+        transparent: true,
+        opacity: opts.opacity !== undefined ? opts.opacity : 0.97,
+        side: opts.doubleSided ? THREE.DoubleSide : THREE.FrontSide
+      });
+    }
+
+    function createFresnelGlassMat(hexColor, rimPower = 2.4, opacity = 0.52) {
+      return new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(hexColor) },
+          uPower: { value: rimPower },
+          uOpacity: { value: opacity }
+        },
+        vertexShader: `
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          void main() {
+            vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewPos = -mvPosition.xyz;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uPower;
+          uniform float uOpacity;
+          varying vec3 vNormal;
+          varying vec3 vViewPos;
+          void main() {
+            vec3 viewDir = normalize(vViewPos);
+            float ndotv = abs(dot(normalize(vNormal), viewDir));
+            float fresnel = pow(1.0 - ndotv, uPower);
+            float alpha = clamp(0.03 + fresnel * uOpacity, 0.025, 0.68);
+            vec3 col = mix(uColor * 0.42, uColor * 1.45, fresnel);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide
+      });
+    }
+
+    function buildTaperedTubeGeometry(curve, tubularSegs, radialSegs, radiusFn) {
+      const frames = curve.computeFrenetFrames(tubularSegs, false);
+      const positions = [];
+      const normals = [];
+      const uvs = [];
+      const indices = [];
+      const p = new THREE.Vector3();
+      const n = new THREE.Vector3();
+      for (let i = 0; i <= tubularSegs; i++) {
+        const u = i / tubularSegs;
+        curve.getPointAt(u, p);
+        const r = radiusFn(u);
+        const N = frames.normals[i];
+        const B = frames.binormals[i];
+        for (let j = 0; j <= radialSegs; j++) {
+          const v = (j / radialSegs) * Math.PI * 2;
+          const sin = Math.sin(v);
+          const cos = -Math.cos(v);
+          n.x = cos * N.x + sin * B.x;
+          n.y = cos * N.y + sin * B.y;
+          n.z = cos * N.z + sin * B.z;
+          n.normalize();
+          positions.push(p.x + r * n.x, p.y + r * n.y, p.z + r * n.z);
+          normals.push(n.x, n.y, n.z);
+          uvs.push(u * 4, j / radialSegs);
+        }
+      }
+      for (let i = 1; i <= tubularSegs; i++) {
+        for (let j = 1; j <= radialSegs; j++) {
+          const a = (radialSegs + 1) * (i - 1) + (j - 1);
+          const b = (radialSegs + 1) * i + (j - 1);
+          const c = (radialSegs + 1) * i + j;
+          const d = (radialSegs + 1) * (i - 1) + j;
+          indices.push(a, b, d);
+          indices.push(b, c, d);
+        }
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geom.setIndex(indices);
+      return geom;
+    }
+
+    function addTaperedVessel(pointsArr, rStart, rEnd, hex, structureId, specialty, parent = rootGroup, opts = {}) {
+      const vecs = pointsArr.map(pt => new THREE.Vector3(pt[0], pt[1], pt[2]));
+      const curve = new THREE.CatmullRomCurve3(vecs);
+      const radiusFn = opts.radiusFn || (u => rStart + (rEnd - rStart) * u);
+      const geom = buildTaperedTubeGeometry(curve, opts.tSegs || 28, opts.rSegs || 14, radiusFn);
+      const mesh = new THREE.Mesh(geom, makeTissueMat(hex, opts));
+      parent.add(mesh);
+      return registerMesh(mesh, structureId, specialty);
+    }
+
+    function buildLoftedMesh(stations, radialSegs, mat) {
+      const positions = [];
+      const indices = [];
+      const nS = stations.length;
+      for (let i = 0; i < nS; i++) {
+        const st = stations[i];
+        const cx = st.cx || 0;
+        const cz = st.cz || 0;
+        for (let j = 0; j <= radialSegs; j++) {
+          const a = (j / radialSegs) * Math.PI * 2;
+          positions.push(cx + Math.cos(a) * st.rx, st.y, cz + Math.sin(a) * st.rz);
+        }
+      }
+      for (let i = 0; i < nS - 1; i++) {
+        for (let j = 0; j < radialSegs; j++) {
+          const a = i * (radialSegs + 1) + j;
+          const b = (i + 1) * (radialSegs + 1) + j;
+          const c = (i + 1) * (radialSegs + 1) + j + 1;
+          const d = i * (radialSegs + 1) + j + 1;
+          indices.push(a, d, b);
+          indices.push(b, d, c);
+        }
+      }
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      geom.setIndex(indices);
+      geom.computeVertexNormals();
+      return new THREE.Mesh(geom, mat);
+    }
+
+    // ---- FALLBACK BODY (INSTANTLY VISIBLE WHILE REAL NIH CT GLB STREAMS IN) ----
+    function buildFallbackBody() {
+      const glassMat = createFresnelGlassMat(0x7dd3fc, 2.35, 0.45);
+      const torsoStations = [
+        { y: 8.6, rx: 0.05, rz: 0.05 }, { y: 8.1, rx: 0.76, rz: 0.88 }, { y: 7.2, rx: 0.68, rz: 0.80 },
+        { y: 6.4, rx: 0.45, rz: 0.48 }, { y: 5.6, rx: 1.45, rz: 0.80 }, { y: 5.1, rx: 2.08, rz: 1.04 },
+        { y: 3.6, rx: 1.78, rz: 1.10 }, { y: 1.5, rx: 1.44, rz: 0.96 }, { y: -0.5, rx: 1.70, rz: 1.06 },
+        { y: -1.8, rx: 0.65, rz: 0.52 }
+      ];
+      fallbackBodyGroup.add(buildLoftedMesh(torsoStations, 30, glassMat));
+      [-1, 1].forEach(side => {
+        fallbackBodyGroup.add(buildLoftedMesh([
+          { y: 5.2, rx: 0.54, rz: 0.54, cx: side * 2.0 }, { y: 2.7, rx: 0.37, rz: 0.38, cx: side * 2.6 },
+          { y: -0.1, rx: 0.22, rz: 0.17, cx: side * 3.06 }, { y: -1.1, rx: 0.14, rz: 0.08, cx: side * 3.14 }
+        ], 18, glassMat));
+        fallbackBodyGroup.add(buildLoftedMesh([
+          { y: -1.3, rx: 0.82, rz: 0.86, cx: side * 0.88 }, { y: -4.6, rx: 0.48, rz: 0.50, cx: side * 0.82 },
+          { y: -7.9, rx: 0.27, rz: 0.30, cx: side * 0.80 }, { y: -8.6, rx: 0.28, rz: 0.58, cx: side * 0.82, cz: 0.24 }
+        ], 20, glassMat));
+      });
+    }
+
+    // ---- SKELETON & VISCERAL LANDMARKS (RIBS, SPINE, CLAVICLES, PELVIS, DIAPHRAGM, KIDNEYS) ----
+    function buildSkeletonAndOrgans() {
+      const boneMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1, roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.16, depthWrite: false
+      });
+      for (let i = 0; i < 20; i++) {
+        const t = i / 19;
+        const y = 6.2 - t * 7.25;
+        const z = -0.62 - Math.sin(t * Math.PI * 1.35) * 0.14;
+        const r = 0.19 + t * 0.12;
+        const vert = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 0.22, 12), boneMat);
+        vert.position.set(0, y, z);
+        skeletonGroup.add(vert);
+      }
+      const sternum = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.55, 0.09), boneMat);
+      sternum.position.set(0, 4.25, 0.86);
+      skeletonGroup.add(sternum);
+
+      [-1, 1].forEach(side => {
+        const clavCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.16, 5.18, 0.78),
+          new THREE.Vector3(side * 0.95, 5.32, 0.66),
+          new THREE.Vector3(side * 1.82, 5.26, 0.15)
+        ]);
+        skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(clavCurve, 16, 0.055, 8, false), boneMat));
+      });
+
+      for (let r = 0; r < 10; r++) {
+        const f = r / 9;
+        const yBack = 5.10 - f * 2.85;
+        const yFront = 4.92 - f * 2.95;
+        const width = 1.25 + Math.sin(f * Math.PI * 0.82) * 0.44;
+        const depth = 0.78 + Math.sin(f * Math.PI * 0.8) * 0.22;
+        [-1, 1].forEach(side => {
+          const pts = [
+            new THREE.Vector3(side * 0.18, yBack, -0.62),
+            new THREE.Vector3(side * width * 0.78, yBack - 0.10, -0.45),
+            new THREE.Vector3(side * width, (yBack + yFront) * 0.5 - 0.12, 0.08),
+            new THREE.Vector3(side * width * 0.68, yFront - 0.05, depth * 0.78),
+            new THREE.Vector3(side * (r < 7 ? 0.22 : 0.65), yFront, depth * 0.92)
+          ];
+          skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.042, 7, false), boneMat));
+        });
+      }
+
+      [-1, 1].forEach(side => {
+        const iliacCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(side * 0.25, -0.95, -0.58),
+          new THREE.Vector3(side * 1.25, -0.45, -0.25),
+          new THREE.Vector3(side * 1.42, -0.82, 0.35),
+          new THREE.Vector3(side * 0.85, -1.55, 0.32),
+          new THREE.Vector3(side * 0.18, -1.58, 0.45)
+        ]);
+        skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(iliacCurve, 18, 0.11, 8, false), boneMat));
+      });
+
+      const diaph = new THREE.Mesh(new THREE.SphereGeometry(1.38, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.38), createFresnelGlassMat(0x94a3b8, 2.0, 0.26));
+      diaph.scale.set(1.12, 0.45, 0.72);
+      diaph.position.set(0, 1.38, -0.04);
+      skeletonGroup.add(diaph);
+
+      const lungMat = createFresnelGlassMat(0x64748b, 2.5, 0.20);
+      [-1, 1].forEach(side => {
+        const lung = new THREE.Mesh(new THREE.SphereGeometry(0.74, 20, 16), lungMat);
+        lung.scale.set(side === 1 ? 0.84 : 0.96, 1.72, 0.92);
+        lung.position.set(side * 0.84, 3.65, -0.04);
+        fallbackLungsGroup.add(lung);
+      });
+
+      const kidneyMat = createFresnelGlassMat(0x38bdf8, 1.8, 0.34);
+      [-1, 1].forEach(side => {
+        const k = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), kidneyMat);
+        k.scale.set(0.75, 1.38, 0.62);
+        k.position.set(side * 1.12, side === 1 ? 0.52 : 0.38, -0.28);
+        k.rotation.z = side * 0.18;
+        skeletonGroup.add(k);
+      });
+    }
+
+    // ---- CARDIAC SURGERY ANATOMY (FALLBACK HEART REPLACED AUTOMATICALLY BY REAL NIH CT HEART GLB) ----
+    function buildCardiacAnatomy() {
+      heartPulseGroup.position.set(0.26, 3.32, 0.34);
+
+      const heartGeom = new THREE.SphereGeometry(0.64, 36, 30);
+      const pos = heartGeom.attributes.position;
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const ny = v.y / 0.64;
+        const taper = ny < 0 ? (1.0 + ny * 0.56) : (1.0 - ny * 0.12);
+        v.x *= taper * 0.96; v.z *= taper * 0.84; v.y *= 1.22;
+        if (ny < 0) { v.x += (-ny) * (-ny) * 0.28; v.z += (-ny) * 0.12; }
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      heartGeom.computeVertexNormals();
+      const myocardium = new THREE.Mesh(heartGeom, makeTissueMat(0xc81e1e, { emissive: 0x991b1b, emissiveIntensity: 0.22 }));
+      myocardium.rotation.set(0.14, -0.22, -0.24);
+      fallbackHeartGroup.add(myocardium);
+      registerMesh(myocardium, 'heart_chambers', 'cardiac');
+
+      // Always-visible epicardial coronary highlight + valve ring + pericardial halo
+      const valvePlane = new THREE.Mesh(
+        new THREE.TorusGeometry(0.45, 0.036, 12, 32),
+        makeTissueMat(0xfca5a5, { emissive: 0xef4444, emissiveIntensity: 0.55, opacity: 0.82 })
+      );
+      valvePlane.position.set(-0.04, 0.26, 0.06);
+      valvePlane.rotation.set(1.18, 0.32, 0.18);
+      fallbackHeartGroup.add(valvePlane);
+      registerMesh(valvePlane, 'heart_valves', 'cardiac');
+
+      addTaperedVessel([[0.04, 0.44, 0.36], [0.08, 0.16, 0.50], [0.18, -0.18, 0.48], [0.34, -0.58, 0.30]], 0.034, 0.013, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
+      addTaperedVessel([[0.04, 0.44, 0.36], [0.36, 0.28, 0.30], [0.58, 0.04, 0.08]], 0.030, 0.012, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
+      addTaperedVessel([[-0.10, 0.38, 0.34], [-0.42, 0.16, 0.38], [-0.50, -0.22, 0.20]], 0.032, 0.012, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
+
+      const peri = new THREE.Mesh(new THREE.SphereGeometry(0.92, 24, 20), createFresnelGlassMat(0xf87171, 2.2, 0.24));
+      peri.scale.set(1.04, 1.18, 0.92);
+      heartPulseGroup.add(peri);
+      registerMesh(peri, 'pericardium', 'cardiac');
+
+      // Pulmonary Trunk & Ascending Aorta Zone 0A–0B
+      addTaperedVessel([[0.16, 3.60, 0.62], [0.24, 4.08, 0.54], [0.34, 4.38, 0.22]], 0.145, 0.125, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
+      addTaperedVessel([[0.34, 4.38, 0.22], [0.82, 4.36, 0.08], [1.14, 4.22, -0.02]], 0.105, 0.072, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
+      addTaperedVessel([[0.34, 4.38, 0.22], [-0.36, 4.32, 0.06], [-1.06, 4.18, -0.04]], 0.105, 0.072, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
+
+      addTaperedVessel(
+        [[0.22, 3.72, 0.30], [0.16, 3.92, 0.34], [0.06, 4.25, 0.34], [-0.06, 4.62, 0.26]],
+        0.18, 0.165, COLORS.cardiac, 'aorta_z0ab', 'cardiac', rootGroup,
+        { emissiveIntensity: 0.26, radiusFn: u => 0.162 + Math.exp(-Math.pow((u - 0.14) * 7.0, 2)) * 0.055 }
+      );
+    }
+
+    // ---- OVERLAP ZONE ANATOMY (AMBER-GOLD #f59e0b) ----
+    function buildOverlapAnatomy() {
+      addTaperedVessel([[-0.06, 4.62, 0.26], [-0.11, 4.88, 0.20], [-0.05, 5.10, 0.10]], 0.165, 0.162, COLORS.overlap, 'aorta_z0c', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+      addTaperedVessel([[-0.05, 5.10, 0.10], [0.14, 5.22, -0.08], [0.38, 5.06, -0.28], [0.46, 4.76, -0.40]], 0.162, 0.148, COLORS.overlap, 'aorta_z1_2', 'overlap', rootGroup, { emissiveIntensity: 0.34 });
+      addTaperedVessel([[0.46, 4.76, -0.40], [0.42, 4.05, -0.46], [0.32, 3.12, -0.45], [0.22, 2.35, -0.40]], 0.148, 0.140, COLORS.overlap, 'aorta_z3_4', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+      addTaperedVessel([[0.22, 2.35, -0.40], [0.16, 1.75, -0.34], [0.10, 1.18, -0.28], [0.08, 0.82, -0.24], [0.06, 0.42, -0.22]], 0.140, 0.128, COLORS.overlap, 'aorta_z5_8', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+
+      addTaperedVessel([[-0.07, 5.07, 0.10], [-0.28, 5.42, 0.06], [-0.44, 5.68, 0.02]], 0.092, 0.078, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+      addTaperedVessel([[0.12, 5.21, -0.06], [0.22, 5.56, -0.04], [0.28, 5.82, -0.02]], 0.074, 0.064, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+      addTaperedVessel([[0.34, 5.10, -0.24], [0.58, 5.46, -0.18], [0.95, 5.50, -0.10]], 0.078, 0.068, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+
+      [-1, 1].forEach(side => {
+        const axRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.028, 12, 28), makeTissueMat(COLORS.overlap, { emissiveIntensity: 0.55 }));
+        axRing.position.set(side * 1.92, 5.02, -0.02);
+        axRing.rotation.y = Math.PI / 2;
+        rootGroup.add(axRing);
+        registerMesh(axRing, 'supra_aortic', 'overlap');
+      });
+
+      addTaperedVessel([[-0.36, 1.55, -0.16], [-0.32, 2.25, -0.04], [-0.18, 2.95, 0.24]], 0.142, 0.148, COLORS.overlap, 'cavo_atrial_ivc', 'overlap', rootGroup, { emissiveIntensity: 0.34 });
+
+      [-1, 1].forEach(side => {
+        addTaperedVessel([[side * 0.72, -1.78, 0.04], [side * 0.84, -2.28, 0.12], [side * 0.88, -2.68, 0.10]], 0.088, 0.076, COLORS.overlap, 'femoral_access', 'overlap', rootGroup, { emissiveIntensity: 0.42 });
+        const accessCollar = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.028, 12, 28), makeTissueMat(COLORS.overlap, { emissiveIntensity: 0.62 }));
+        accessCollar.position.set(side * 0.84, -2.24, 0.12);
+        accessCollar.rotation.x = Math.PI / 2;
+        rootGroup.add(accessCollar);
+        registerMesh(accessCollar, 'femoral_access', 'overlap');
+      });
+    }
+
+    // ---- VASCULAR ARTERIAL & VENOUS TREES ----
+    function buildVascularArterialAnatomy() {
+      [-1, 1].forEach(side => {
+        const startPt = side === -1 ? [-0.44, 5.68, 0.02] : [0.28, 5.82, -0.02];
+        addTaperedVessel(
+          [startPt, [side * 0.36, 6.32, 0.05], [side * 0.34, 6.84, 0.04], [side * 0.28, 7.45, 0.02]],
+          0.062, 0.044, COLORS.vascular, 'carotid_arteries', 'vascular', rootGroup,
+          { radiusFn: u => (0.062 - 0.018 * u) + Math.exp(-Math.pow((u - 0.56) * 8.0, 2)) * 0.018 }
+        );
+        addTaperedVessel([[side * 0.34, 6.72, 0.04], [side * 0.44, 7.12, 0.16], [side * 0.42, 7.48, 0.22]], 0.042, 0.020, COLORS.vascular, 'carotid_arteries', 'vascular');
+        addTaperedVessel([[side * 0.65, 5.55, -0.14], [side * 0.24, 6.35, -0.22], [side * 0.16, 7.22, -0.20]], 0.032, 0.022, COLORS.vascular, 'carotid_arteries', 'vascular');
+      });
+
+      const rightStart = [-0.44, 5.68, 0.02];
+      const leftStart = [0.95, 5.50, -0.10];
+      [-1, 1].forEach(side => {
+        const st = side === -1 ? rightStart : leftStart;
+        addTaperedVessel([st, [side * 1.38, 5.38, -0.06], [side * 1.92, 5.02, -0.02], [side * 2.38, 3.82, -0.02], [side * 2.62, 2.35, 0.04]], 0.068, 0.046, COLORS.vascular, 'upper_limb', 'vascular');
+        addTaperedVessel([[side * 2.62, 2.35, 0.04], [side * 2.94, 1.05, 0.12], [side * 3.10, -0.28, 0.14], [side * 3.12, -0.68, 0.14]], 0.038, 0.016, COLORS.vascular, 'upper_limb', 'vascular');
+        addTaperedVessel([[side * 2.62, 2.35, 0.04], [side * 2.74, 1.02, 0.00], [side * 2.96, -0.28, 0.06], [side * 3.06, -0.68, 0.10]], 0.036, 0.016, COLORS.vascular, 'upper_limb', 'vascular');
+      });
+      const avfMarker = new THREE.Mesh(new THREE.SphereGeometry(0.10, 16, 14), makeTissueMat(0x38bdf8, { emissive: 0x0ea5e9, emissiveIntensity: 0.65 }));
+      avfMarker.position.set(2.96, 0.92, 0.14);
+      rootGroup.add(avfMarker);
+      registerMesh(avfMarker, 'upper_limb', 'vascular');
+
+      addTaperedVessel([[0.10, 1.18, -0.28], [0.02, 1.16, 0.16], [-0.46, 1.24, 0.22]], 0.056, 0.026, COLORS.vascular, 'visceral_renal', 'vascular');
+      addTaperedVessel([[0.02, 1.16, 0.16], [0.52, 1.22, 0.18], [0.76, 1.28, 0.04]], 0.046, 0.022, COLORS.vascular, 'visceral_renal', 'vascular');
+      addTaperedVessel([[0.08, 0.82, -0.24], [0.06, 0.56, 0.20], [0.02, 0.05, 0.28], [-0.14, -0.32, 0.22]], 0.056, 0.022, COLORS.vascular, 'visceral_renal', 'vascular');
+      [-1, 1].forEach(side => {
+        addTaperedVessel([[0.06, 0.48, -0.22], [side * 0.58, side === 1 ? 0.50 : 0.42, -0.26], [side * 1.02, side === 1 ? 0.52 : 0.38, -0.28]], 0.056, 0.036, COLORS.vascular, 'visceral_renal', 'vascular');
+      });
+
+      addTaperedVessel([[0.06, 0.42, -0.22], [0.04, -0.35, -0.16], [0.02, -1.08, -0.10]], 0.128, 0.114, COLORS.vascular, 'aorta_z9', 'vascular', rootGroup, { emissiveIntensity: 0.22 });
+
+      [-1, 1].forEach(side => {
+        addTaperedVessel([[0.02, -1.08, -0.10], [side * 0.42, -1.42, -0.04], [side * 0.72, -1.78, 0.04]], 0.088, 0.074, COLORS.vascular, 'iliac_z10_11', 'vascular');
+        addTaperedVessel([[side * 0.42, -1.42, -0.04], [side * 0.38, -1.94, -0.18]], 0.048, 0.028, COLORS.vascular, 'iliac_z10_11', 'vascular');
+        addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 0.84, -3.72, 0.04], [side * 0.78, -4.82, -0.12], [side * 0.80, -5.45, -0.10]], 0.068, 0.046, COLORS.vascular, 'lower_limb', 'vascular');
+        addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 1.06, -3.45, -0.04], [side * 1.02, -4.05, -0.12]], 0.044, 0.020, COLORS.vascular, 'lower_limb', 'vascular');
+        addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.90, -6.72, 0.08], [side * 0.86, -8.18, 0.22], [side * 0.84, -8.50, 0.52]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular');
+        addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.72, -6.75, -0.14], [side * 0.74, -8.20, -0.08], [side * 0.78, -8.52, 0.18]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular');
+      });
+    }
+
+    function buildVenousAnatomy() {
+      const vOpts = { emissiveIntensity: 0.16, opacity: 0.82 };
+      addTaperedVessel([[-0.22, 3.65, 0.30], [-0.36, 4.45, 0.24], [-0.42, 5.05, 0.18]], 0.125, 0.108, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
+      addTaperedVessel([[-0.42, 5.05, 0.18], [-0.56, 5.75, 0.12], [-0.48, 7.25, 0.06]], 0.072, 0.046, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
+      addTaperedVessel([[-0.42, 5.05, 0.18], [0.16, 5.32, 0.16], [0.50, 5.82, 0.12], [0.46, 7.25, 0.06]], 0.072, 0.046, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
+      addTaperedVessel([[-0.36, 1.55, -0.16], [-0.32, 0.42, -0.16], [-0.26, -0.95, -0.14]], 0.140, 0.126, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
+      [-1, 1].forEach(side => {
+        addTaperedVessel([[-0.26, -0.95, -0.14], [side * 0.50, -1.55, -0.10], [side * 0.72, -2.35, 0.04], [side * 0.70, -4.75, -0.16], [side * 0.68, -7.95, -0.12]], 0.074, 0.032, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
+        addTaperedVessel([[side * 0.72, -2.35, 0.04], [side * 0.52, -3.75, 0.18], [side * 0.56, -5.45, 0.14], [side * 0.62, -8.05, 0.12]], 0.038, 0.018, 0x818cf8, 'venous_system', 'venous', venousGroup, vOpts);
+      });
+    }
+
+    // ---- LIVE 3D PATHOLOGY OVERLAYS (TYPE A, TYPE B, AAA) ----
+    const pathologyMeshes = {};
+    function buildPathologyOverlays() {
+      // 1. Acute Type A Dissection (Cardiac Emergency — Zone 0A–0B glowing crimson-white tear sleeve)
+      const typeACurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.22, 3.74, 0.30),
+        new THREE.Vector3(0.14, 4.02, 0.35),
+        new THREE.Vector3(0.02, 4.42, 0.32),
+        new THREE.Vector3(-0.08, 4.82, 0.22)
+      ]);
+      const typeAMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(typeACurve, 24, 0.245, 16, false),
+        new THREE.MeshStandardMaterial({ color: 0xff2a55, emissive: 0xff1e42, emissiveIntensity: 0.75, roughness: 0.25, transparent: true, opacity: 0.72, wireframe: false })
+      );
+      typeAMesh.visible = false;
+      pathologyGroup.add(typeAMesh);
+      pathologyMeshes.type_a = typeAMesh;
+
+      // 2. Complicated Type B Dissection + TEVAR Stent-Graft Zone (Overlap — Zones 2–4 amber-gold mesh cage)
+      const typeBCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.36, 5.05, -0.26),
+        new THREE.Vector3(0.46, 4.72, -0.40),
+        new THREE.Vector3(0.42, 4.00, -0.46),
+        new THREE.Vector3(0.32, 3.12, -0.45),
+        new THREE.Vector3(0.24, 2.40, -0.40)
+      ]);
+      const typeBMesh = new THREE.Mesh(
+        new THREE.TubeGeometry(typeBCurve, 28, 0.23, 14, false),
+        new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.85, wireframe: true, transparent: true, opacity: 0.90 })
+      );
+      typeBMesh.visible = false;
+      pathologyGroup.add(typeBMesh);
+      pathologyMeshes.type_b = typeBMesh;
+
+      // 3. Infrarenal Abdominal Aortic Aneurysm — AAA (Vascular — Zone 9 fusiform dilation)
+      const aaaCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.06, 0.38, -0.22),
+        new THREE.Vector3(0.05, -0.05, -0.19),
+        new THREE.Vector3(0.04, -0.42, -0.16),
+        new THREE.Vector3(0.02, -1.02, -0.11)
+      ]);
+      const aaaGeom = buildTaperedTubeGeometry(aaaCurve, 26, 18, u => 0.13 + Math.sin(u * Math.PI) * 0.24);
+      const aaaMesh = new THREE.Mesh(
+        aaaGeom,
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.65, roughness: 0.25, transparent: true, opacity: 0.78 })
+      );
+      aaaMesh.visible = false;
+      pathologyGroup.add(aaaMesh);
+      pathologyMeshes.aaa = aaaMesh;
+    }
+
+    buildFallbackBody();
+    buildSkeletonAndOrgans();
+    buildCardiacAnatomy();
+    buildOverlapAnatomy();
+    buildVascularArterialAnatomy();
+    buildVenousAnatomy();
+    buildPathologyOverlays();
+
+    // ---- LOAD REAL NIH HuBMAP VISIBLE HUMAN CT-DERIVED .GLB MESHES ----
+    let loadedRealCount = 0;
+    function updateCtBadge() {
+      if (loadedRealCount >= 2) {
+        ctBadge.textContent = 'NIH Visible Human CT 3D';
+        ctBadge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+      } else if (loadedRealCount === 1) {
+        ctBadge.textContent = 'Loading CT Organs (1/3)…';
+      }
+    }
+
+    function normalizeAndPlaceGLB(gltfScene, targetHeight, targetCenterVec) {
+      const box = new THREE.Box3().setFromObject(gltfScene);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const maxDim = Math.max(size.y, 0.001);
+      const scale = targetHeight / maxDim;
+      gltfScene.scale.setScalar(scale);
+      gltfScene.position.set(
+        targetCenterVec.x - center.x * scale,
+        targetCenterVec.y - center.y * scale,
+        targetCenterVec.z - center.z * scale
+      );
+    }
+
+    function loadRealVisibleHumanGLBs() {
+      if (typeof THREE.GLTFLoader !== 'function') {
+        ctBadge.textContent = 'Procedural 3D Mode';
+        return;
+      }
+      const loader = new THREE.GLTFLoader();
+      loader.setCrossOrigin('anonymous');
+
+      // 1. Real Visible Human Full Body Surface Mesh
+      loader.load(
+        REAL_CT_GLBS.body,
+        (gltf) => {
+          const obj = gltf.scene;
+          const bodyGlass = createFresnelGlassMat(0x7dd3fc, 2.25, 0.56);
+          obj.traverse(child => {
+            if (child.isMesh) {
+              child.material = bodyGlass;
+              child.renderOrder = 2;
+            }
+          });
+          normalizeAndPlaceGLB(obj, 17.5, new THREE.Vector3(0, 0.0, -0.05));
+          realBodyGroup.add(obj);
+          fallbackBodyGroup.visible = false;
+          loadedRealCount++;
+          updateCtBadge();
+        },
+        undefined,
+        () => {
+          if (loadedRealCount === 0) ctBadge.textContent = 'Offline Procedural 3D';
+        }
+      );
+
+      // 2. Real Visible Human CT-Derived Heart (with real chambers, valves, coronary & great vessel geometry!)
+      loader.load(
+        REAL_CT_GLBS.heart,
+        (gltf) => {
+          const obj = gltf.scene;
+          obj.traverse(child => {
+            if (child.isMesh) {
+              const nm = (child.name || '').toLowerCase();
+              let sid = 'heart_chambers';
+              let col = 0xc81e1e;
+              if (nm.includes('valve')) { sid = 'heart_valves'; col = 0xfca5a5; }
+              else if (nm.includes('coronary') || nm.includes('cardiac_vein')) { sid = 'coronaries'; col = 0xff5a5f; }
+              else if (nm.includes('pulmonary')) { sid = 'pulmonary_trunk'; col = 0xe11d48; }
+              else if (nm.includes('aorta') || nm.includes('aortic')) { sid = 'aorta_z0ab'; col = 0xef4444; }
+              else if (nm.includes('vena_cava') || nm.includes('cava')) { sid = 'venous_system'; col = 0x4f46e5; }
+
+              child.material = makeTissueMat(col, { emissiveIntensity: 0.20, roughness: 0.26, bumpScale: 0.014 });
+              registerMesh(child, sid, sid === 'venous_system' ? 'venous' : 'cardiac');
+            }
+          });
+          normalizeAndPlaceGLB(obj, 1.82, new THREE.Vector3(0.0, 0.05, 0.02));
+          realHeartGroup.add(obj);
+          fallbackHeartGroup.visible = false;
+          loadedRealCount++;
+          updateCtBadge();
+          applyVisualMaterials();
+        },
+        undefined,
+        () => {}
+      );
+
+      // 3. Real Visible Human CT-Derived Lungs & Airways
+      loader.load(
+        REAL_CT_GLBS.lungs,
+        (gltf) => {
+          const obj = gltf.scene;
+          const lungGlass = createFresnelGlassMat(0x94a3b8, 2.4, 0.24);
+          obj.traverse(child => {
+            if (child.isMesh) {
+              child.material = lungGlass;
+            }
+          });
+          normalizeAndPlaceGLB(obj, 3.25, new THREE.Vector3(0.0, 3.72, -0.05));
+          realLungsGroup.add(obj);
+          fallbackLungsGroup.visible = false;
+          loadedRealCount++;
+          updateCtBadge();
+        },
+        undefined,
+        () => {}
+      );
+    }
+    loadRealVisibleHumanGLBs();
+
+    // Custom .GLB local upload handler
+    const glbInput = document.getElementById('glb-file-input');
+    if (glbInput) {
+      glbInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file || typeof THREE.GLTFLoader !== 'function') return;
+        const url = URL.createObjectURL(file);
+        const loader = new THREE.GLTFLoader();
+        loader.load(url, (gltf) => {
+          while (customGlbGroup.children.length) customGlbGroup.remove(customGlbGroup.children[0]);
+          const obj = gltf.scene;
+          normalizeAndPlaceGLB(obj, 16.5, new THREE.Vector3(0, 0, 0));
+          customGlbGroup.add(obj);
+          bodyGroup.visible = false;
+          URL.revokeObjectURL(url);
+          showToast('Loaded custom 3D GLB: ' + file.name);
+        }, undefined, () => {
+          URL.revokeObjectURL(url);
+          showToast('Could not parse that GLB file');
+        });
+      });
+    }
+
+    // =========================================================================
+    // 4. ISHIMARU ZONE 0–11 3D-PROJECTED FLOATING LABELS
+    // =========================================================================
+    const ZONE_MARKERS = [
+      { code: 'Z0A–B Root', pos: new THREE.Vector3(-1.25, 4.02, 0.45), id: 'aorta_z0ab', cls: 'bg-red-600/90 text-white border border-red-300/60' },
+      { code: 'Z0C Distal Asc', pos: new THREE.Vector3(-1.38, 4.86, 0.28), id: 'aorta_z0c', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z1–2 Arch', pos: new THREE.Vector3(1.22, 5.34, -0.10), id: 'aorta_z1_2', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z3–4 DTA', pos: new THREE.Vector3(1.32, 3.35, -0.38), id: 'aorta_z3_4', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z5–8 TAAA', pos: new THREE.Vector3(1.22, 1.22, -0.28), id: 'aorta_z5_8', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z9 Infrarenal', pos: new THREE.Vector3(1.22, -0.35, -0.16), id: 'aorta_z9', cls: 'bg-sky-500/90 text-slate-950 border border-sky-200' },
+      { code: 'Z10–11 Iliac', pos: new THREE.Vector3(-1.22, -1.58, 0.04), id: 'iliac_z10_11', cls: 'bg-sky-500/90 text-slate-950 border border-sky-200' }
+    ];
+
+    const zoneLabelEls = ZONE_MARKERS.map(zm => {
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.className = `zone-label ${zm.cls}`;
+      el.textContent = zm.code;
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        selectStructure(zm.id, true);
+      });
+      labelsLayer.appendChild(el);
+      return { ...zm, el };
+    });
+
+    // =========================================================================
+    // 5. CAMERA CONTROLLER, RAYCASTING & INTERACTIVE STATE
+    // =========================================================================
+    const CAMERA_PRESETS = {
+      full:    { target: new THREE.Vector3(0, -0.15, 0),    theta: 0.22, phi: 1.46, radius: 24.8 },
+      heart:   { target: new THREE.Vector3(0.22, 3.55, 0.25), theta: 0.28, phi: 1.42, radius: 4.8 },
+      arch:    { target: new THREE.Vector3(0.18, 4.35, -0.1), theta: 0.65, phi: 1.38, radius: 6.0 },
+      taaa:    { target: new THREE.Vector3(0.05, 0.75, -0.1), theta: 0.40, phi: 1.48, radius: 7.2 },
+      carotid: { target: new THREE.Vector3(0.0, 5.85, 0.0),  theta: 0.20, phi: 1.45, radius: 7.4 },
+      limbs:   { target: new THREE.Vector3(0.0, -4.1, 0.0),  theta: 0.18, phi: 1.46, radius: 11.8 }
+    };
+
+    const camState = {
+      target: CAMERA_PRESETS.full.target.clone(),
+      goalTarget: CAMERA_PRESETS.full.target.clone(),
+      theta: CAMERA_PRESETS.full.theta,
+      goalTheta: CAMERA_PRESETS.full.theta,
+      phi: CAMERA_PRESETS.full.phi,
+      goalPhi: CAMERA_PRESETS.full.phi,
+      radius: CAMERA_PRESETS.full.radius,
+      goalRadius: CAMERA_PRESETS.full.radius
+    };
+
+    function flyToPreset(key) {
+      const p = CAMERA_PRESETS[key] || CAMERA_PRESETS.full;
+      camState.goalTarget.copy(p.target);
+      camState.goalTheta = p.theta;
+      camState.goalPhi = p.phi;
+      camState.goalRadius = p.radius;
+      document.querySelectorAll('.cam-btn').forEach(btn => {
+        const active = btn.dataset.cam === key;
+        btn.classList.toggle('bg-slate-700', active);
+        btn.classList.toggle('text-white', active);
+      });
+    }
+
+    let isDragging = false, isPanning = false;
+    let pointerDownPos = { x: 0, y: 0 }, lastPointer = { x: 0, y: 0 }, lastPinchDist = 0;
+
+    canvas.addEventListener('contextmenu', e => e.preventDefault());
+    canvas.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      isPanning = (e.button === 2 || e.shiftKey);
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+      lastPointer = { x: e.clientX, y: e.clientY };
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (isDragging) {
+        const dx = e.clientX - lastPointer.x;
+        const dy = e.clientY - lastPointer.y;
+        lastPointer = { x: e.clientX, y: e.clientY };
+        if (isPanning) {
+          const panSpeed = camState.radius * 0.0014;
+          const right = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 0);
+          const up = new THREE.Vector3().setFromMatrixColumn(camera.matrix, 1);
+          camState.goalTarget.addScaledVector(right, -dx * panSpeed);
+          camState.goalTarget.addScaledVector(up, dy * panSpeed);
+        } else {
+          camState.goalTheta -= dx * 0.0075;
+          camState.goalPhi = Math.max(0.25, Math.min(Math.PI - 0.25, camState.goalPhi - dy * 0.0075));
+        }
+        hideTooltip();
+        return;
+      }
+      handleHover(e);
+    });
+    canvas.addEventListener('pointerup', (e) => {
+      const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      isDragging = false;
+      isPanning = false;
+      if (moveDist < 6) handleClick(e);
+    });
+    canvas.addEventListener('pointerleave', () => { isDragging = false; hideTooltip(); });
+    canvas.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      camState.goalRadius = Math.max(3.0, Math.min(34, camState.goalRadius * (1 + e.deltaY * 0.0011)));
+    }, { passive: false });
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) lastPinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    }, { passive: true });
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2) {
+        const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        if (lastPinchDist > 0) camState.goalRadius = Math.max(3.0, Math.min(34, camState.goalRadius * (lastPinchDist / dist)));
+        lastPinchDist = dist;
+      }
+    }, { passive: true });
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNDC = new THREE.Vector2();
+    const tooltip = document.getElementById('hover-tooltip');
+    const ttDot = document.getElementById('tt-dot');
+    const ttTitle = document.getElementById('tt-title');
+    const ttSub = document.getElementById('tt-sub');
+
+    const appState = {
+      selectedId: 'aorta_z1_2',
+      hoveredId: null,
+      activeFilter: 'all',
+      activePathology: 'none',
+      activeTab: 'inspector',
+      procFilter: 'all',
+      procSearch: '',
+      showBody: true,
+      showSkeleton: true,
+      showVeins: true,
+      showZones: true,
+      heartbeat: true,
+      autoRotate: false
+    };
+
+    function isEffectivelyVisible(obj) {
+      let cur = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    }
+
+    function getHitStructure(clientX, clientY) {
+      const rect = canvas.getBoundingClientRect();
+      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNDC, camera);
+      const visibleTargets = interactiveMeshes.filter(m => isEffectivelyVisible(m));
+      const hits = raycaster.intersectObjects(visibleTargets, false);
+      return hits.length > 0 ? hits[0].object.userData.structureId : null;
+    }
+
+    function hideTooltip() {
+      tooltip.classList.add('hidden');
+      if (appState.hoveredId !== null) {
+        appState.hoveredId = null;
+        applyVisualMaterials();
+      }
+    }
+
+    function handleHover(e) {
+      const hitId = getHitStructure(e.clientX, e.clientY);
+      if (hitId && ANATOMY_DATA[hitId]) {
+        const d = ANATOMY_DATA[hitId];
+        canvas.style.cursor = 'pointer';
+        tooltip.classList.remove('hidden');
+        tooltip.style.left = Math.min(window.innerWidth - 260, e.clientX + 16) + 'px';
+        tooltip.style.top = Math.min(window.innerHeight - 90, e.clientY + 14) + 'px';
+        const dotColor = d.specialty === 'cardiac' ? 'bg-red-500' : d.specialty === 'overlap' ? 'bg-amber-400' : d.specialty === 'venous' ? 'bg-indigo-400' : 'bg-sky-400';
+        ttDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}`;
+        ttTitle.textContent = d.name;
+        ttSub.textContent = d.badge;
+        if (appState.hoveredId !== hitId) {
+          appState.hoveredId = hitId;
+          applyVisualMaterials();
+        }
+      } else {
+        canvas.style.cursor = 'grab';
+        hideTooltip();
+      }
+    }
+
+    function handleClick(e) {
+      const hitId = getHitStructure(e.clientX, e.clientY);
+      if (hitId && ANATOMY_DATA[hitId]) selectStructure(hitId, false);
+    }
+
+    function selectStructure(id, flyCam = false) {
+      if (!ANATOMY_DATA[id]) return;
+      appState.selectedId = id;
+      appState.activeTab = 'inspector';
+      if (flyCam && ANATOMY_DATA[id].camera) flyToPreset(ANATOMY_DATA[id].camera);
+      applyVisualMaterials();
+      renderPanel();
+    }
+
+    function setPathology(key) {
+      appState.activePathology = key;
+      Object.keys(pathologyMeshes).forEach(k => {
+        pathologyMeshes[k].visible = (k === key);
+      });
+      document.querySelectorAll('.path-btn').forEach(btn => {
+        const active = btn.dataset.path === key;
+        btn.classList.toggle('bg-slate-700', active);
+        btn.classList.toggle('text-white', active);
+      });
+      if (key === 'type_a') { selectStructure('aorta_z0ab', true); showToast('Type A Dissection: Emergency Cardiac Surgery'); }
+      else if (key === 'type_b') { selectStructure('aorta_z3_4', true); showToast('Type B Dissection: Overlap Zone (TEVAR / FET)'); }
+      else if (key === 'aaa') { selectStructure('aorta_z9', true); showToast('Infrarenal AAA: Vascular Surgery (EVAR / Open)'); }
+    }
+
+    function applyVisualMaterials() {
+      const filter = appState.activeFilter;
+      interactiveMeshes.forEach(mesh => {
+        if (!mesh.material || mesh.material.isShaderMaterial) return;
+        const { structureId, specialty, baseEmissiveIntensity, baseOpacity } = mesh.userData;
+        const isVascularGroup = (specialty === 'vascular' || specialty === 'venous');
+        let matchesFilter = true;
+        if (filter === 'cardiac') matchesFilter = (specialty === 'cardiac');
+        else if (filter === 'overlap') matchesFilter = (specialty === 'overlap');
+        else if (filter === 'vascular') matchesFilter = isVascularGroup;
+
+        const isSelected = (structureId === appState.selectedId);
+        const isHovered = (structureId === appState.hoveredId);
+
+        if (isSelected) {
+          mesh.material.opacity = Math.min(1.0, Math.max(0.96, baseOpacity));
+          mesh.material.emissiveIntensity = 0.72;
+        } else if (isHovered) {
+          mesh.material.opacity = Math.min(1.0, Math.max(0.94, baseOpacity));
+          mesh.material.emissiveIntensity = 0.52;
+        } else if (!matchesFilter) {
+          mesh.material.opacity = 0.12;
+          mesh.material.emissiveIntensity = 0.02;
+        } else {
+          mesh.material.opacity = baseOpacity;
+          mesh.material.emissiveIntensity = (filter === 'overlap' && specialty === 'overlap') ? 0.50 : baseEmissiveIntensity;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. SIDE PANEL RENDERING (4 INTERACTIVE TABS)
+    // =========================================================================
+    const panelBody = document.getElementById('panel-body');
+
+    function badgeClasses(spec) {
+      if (spec === 'cardiac') return 'bg-red-500/20 text-red-300 border-red-500/40';
+      if (spec === 'overlap') return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+      if (spec === 'venous') return 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40';
+      return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+    }
+
+    function updateTabButtons() {
+      document.querySelectorAll('.panel-tab').forEach(btn => {
+        const active = btn.dataset.tab === appState.activeTab;
+        btn.classList.toggle('border-amber-400', active);
+        btn.classList.toggle('text-white', active);
+        btn.classList.toggle('bg-slate-900/70', active);
+        btn.classList.toggle('border-transparent', !active);
+        btn.classList.toggle('text-slate-400', !active);
+      });
+    }
+
+    function renderPanel() {
+      updateTabButtons();
+      if (appState.activeTab === 'inspector') renderInspectorTab();
+      else if (appState.activeTab === 'overlap') renderOverlapTab();
+      else if (appState.activeTab === 'procedures') renderProceduresTab();
+      else renderGovernanceTab();
+    }
+
+    function renderInspectorTab() {
+      const d = ANATOMY_DATA[appState.selectedId];
+      if (!d) return;
+
+      const quickPickHtml = Object.values(ANATOMY_DATA).map(item => {
+        const dot = item.specialty === 'cardiac' ? 'bg-red-500' : item.specialty === 'overlap' ? 'bg-amber-400' : item.specialty === 'venous' ? 'bg-indigo-400' : 'bg-sky-400';
+        const active = item.id === d.id ? 'bg-slate-800 border-amber-400/60 text-white' : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:bg-slate-800/70';
+        return `<button type="button" data-pick="${item.id}" class="pick-struct-btn px-2 py-1 rounded-lg text-[11px] border flex items-center gap-1.5 transition ${active}">
+          <span class="w-2 h-2 rounded-full ${dot} shrink-0"></span><span class="truncate max-w-[140px]">${item.name.split('(')[0].trim()}</span>
+        </button>`;
+      }).join('');
+
+      const overlapHtml = d.overlapRule ? `
+        <div class="rounded-xl bg-amber-500/10 border border-amber-500/35 p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">Overlap: Who Handles What</h3>
+            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-200">Decision Split</span>
+          </div>
+          <div class="space-y-2 text-xs leading-relaxed">
+            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <span class="font-bold text-red-300">Open Surgical:</span> <span class="text-slate-200">${d.overlapRule.open}</span>
+            </div>
+            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <span class="font-bold text-sky-300">Endovascular / Hybrid:</span> <span class="text-slate-200">${d.overlapRule.endo}</span>
+            </div>
+            <div class="p-2 rounded-lg bg-slate-950/70 border border-slate-800">
+              <span class="font-bold text-amber-300">Joint Team Rule:</span> <span class="text-slate-200">${d.overlapRule.joint}</span>
+            </div>
+          </div>
+        </div>
+      ` : '';
+
+      const sourcesHtml = d.sources.map(s =>
+        `<a href="${s.url}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 underline decoration-sky-500/40">${s.label} ↗</a>`
+      ).join('<span class="text-slate-600 mx-1">·</span>');
+
+      panelBody.innerHTML = `
+        <div class="space-y-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${badgeClasses(d.specialty)}">${d.badge}</span>
+            ${d.ishimaru ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-800 text-slate-200 border border-slate-700">${d.ishimaru}</span>` : ''}
+          </div>
+          <div class="flex items-start justify-between gap-2">
+            <h2 class="text-lg font-bold text-white leading-snug">${d.name}</h2>
+            <button type="button" id="btn-focus-selected" class="shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition">Focus 3D</button>
+          </div>
+          <p class="text-xs text-slate-300 leading-relaxed">${d.summary}</p>
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 text-xs leading-relaxed">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">Specialty Ownership</span>
+            <span class="text-slate-100">${d.owner}</span>
+          </div>
+          ${overlapHtml}
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Key Surgeries &amp; Interventions</h3>
+            <ul class="space-y-1.5">
+              ${d.procedures.map(p => `<li class="text-xs text-slate-200 flex items-start gap-2"><span class="text-amber-400 mt-0.5">•</span><span>${p}</span></li>`).join('')}
+            </ul>
+          </div>
+          <div class="pt-2 border-t border-slate-800/80">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Primary Sources &amp; 3D Attribution</div>
+            <div class="flex flex-wrap items-center gap-y-1">${sourcesHtml}</div>
+            <div class="text-[10px] text-slate-500 mt-1.5">3D Anatomy Meshes: <a href="https://github.com/hubmapconsortium/ccf-3d-reference-object-library" target="_blank" rel="noopener noreferrer" class="text-slate-400 underline">NIH HuBMAP HRA Visible Human (CC BY 4.0)</a></div>
+          </div>
+          <div class="pt-3 border-t border-slate-800/80">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-2">Jump to Any Anatomical Structure</div>
+            <div class="flex flex-wrap gap-1.5">${quickPickHtml}</div>
+          </div>
+        </div>
+      `;
+
+      const focusBtn = document.getElementById('btn-focus-selected');
+      if (focusBtn) focusBtn.addEventListener('click', () => flyToPreset(d.camera));
+      panelBody.querySelectorAll('.pick-struct-btn').forEach(btn => {
+        btn.addEventListener('click', () => selectStructure(btn.dataset.pick, true));
+      });
+    }
+
+    function renderOverlapTab() {
+      panelBody.innerHTML = `
+        <div class="space-y-3">
+          <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30">
+            <h2 class="text-sm font-bold text-amber-300">The Overlap Zone: Who Handles What?</h2>
+            <p class="text-xs text-slate-300 mt-1 leading-relaxed">
+              Modern guidelines (<a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC9860464/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2022 ACC/AHA</a>, <a href="https://secce.es/en/eacts-sts-2024-guidelines-for-the-aortic-organ-innovations-and-key-points/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2024 EACTS/STS</a>, <a href="https://pubmed.ncbi.nlm.nih.gov/41448425/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2026 ESVS</a>) treat the aorta as the "24th organ" managed by a Multidisciplinary Aortic Team. Click any scenario below to fly the 3D model to that site.
+            </p>
+          </div>
+          <div class="space-y-2.5">
+            ${OVERLAP_SCENARIOS.map(sc => `
+              <div class="rounded-xl bg-slate-900/90 border border-slate-800 hover:border-amber-500/50 transition p-3 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="text-xs font-bold text-white">${sc.title}</div>
+                    <span class="inline-block mt-0.5 text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300">${sc.zone}</span>
+                  </div>
+                  <button type="button" data-sc-target="${sc.targetId}" data-sc-cam="${sc.camera}" data-sc-path="${sc.pathology || 'none'}" class="fly-sc-btn shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/40 transition">Show in 3D</button>
+                </div>
+                <div class="space-y-1.5 text-[11px] leading-relaxed">
+                  <div><span class="font-semibold text-red-300">Open:</span> <span class="text-slate-300">${sc.open}</span></div>
+                  <div><span class="font-semibold text-sky-300">Endo / Hybrid:</span> <span class="text-slate-300">${sc.endo}</span></div>
+                  <div><span class="font-semibold text-amber-300">Joint / Bailout:</span> <span class="text-slate-300">${sc.joint}</span></div>
+                </div>
+                <div class="pt-1 border-t border-slate-800/80 text-[10px]">
+                  <a href="${sc.source.url}" target="_blank" rel="noopener noreferrer" class="text-sky-400 hover:text-sky-300 underline">${sc.source.label} ↗</a>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      `;
+
+      panelBody.querySelectorAll('.fly-sc-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          appState.activeFilter = 'overlap';
+          updateFilterButtons();
+          setPathology(btn.dataset.scPath);
+          appState.selectedId = btn.dataset.scTarget;
+          applyVisualMaterials();
+          flyToPreset(btn.dataset.scCam);
+          showToast('Focused 3D view on overlap zone');
+        });
+      });
+    }
+
+    function renderProceduresTab() {
+      const q = appState.procSearch.toLowerCase();
+      const showCardiac = appState.procFilter === 'all' || appState.procFilter === 'cardiac';
+      const showVascular = appState.procFilter === 'all' || appState.procFilter === 'vascular';
+
+      const cardList = showCardiac ? PROCEDURE_DIRECTORY.cardiac.filter(p => (p.cat + p.items).toLowerCase().includes(q)) : [];
+      const vascList = showVascular ? PROCEDURE_DIRECTORY.vascular.filter(p => (p.cat + p.items).toLowerCase().includes(q)) : [];
+
+      panelBody.innerHTML = `
+        <div class="space-y-4">
+          <div class="space-y-2">
+            <input type="text" id="proc-search-input" value="${appState.procSearch.replace(/"/g, '&quot;')}" placeholder="Filter surgeries (e.g., CABG, TEVAR, TCAR, Bentall, AVF)..." class="w-full px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+            <div class="flex gap-1.5">
+              <button type="button" data-pf="all" class="pf-btn flex-1 py-1 rounded-lg text-xs font-semibold ${appState.procFilter === 'all' ? 'bg-slate-700 text-white' : 'bg-slate-900 text-slate-400'}">Both</button>
+              <button type="button" data-pf="cardiac" class="pf-btn flex-1 py-1 rounded-lg text-xs font-semibold ${appState.procFilter === 'cardiac' ? 'bg-red-500/30 text-red-200 border border-red-500/40' : 'bg-slate-900 text-slate-400'}">Cardiac (7)</button>
+              <button type="button" data-pf="vascular" class="pf-btn flex-1 py-1 rounded-lg text-xs font-semibold ${appState.procFilter === 'vascular' ? 'bg-sky-500/30 text-sky-200 border border-sky-500/40' : 'bg-slate-900 text-slate-400'}">Vascular (7)</button>
+            </div>
+          </div>
+
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-bold text-white">Endovascular Aortic Split (US 82-Hospital Data)</h3>
+              <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC8885887/" target="_blank" rel="noopener noreferrer" class="text-[10px] text-sky-400 underline">n=4,935 ↗</a>
+            </div>
+            ${[
+              { label: 'TEVAR (Zones 2–5)', vasc: 67.2, card: 19.7, other: 13.1 },
+              { label: 'F-BEVAR (Zones 5–8)', vasc: 69.7, card: 14.5, other: 15.8 },
+              { label: 'Standard EVAR (Zone 9)', vasc: 59.0, card: 20.0, other: 21.0 }
+            ].map(row => `
+              <div class="space-y-1">
+                <div class="flex justify-between text-[11px]">
+                  <span class="text-slate-300 font-medium">${row.label}</span>
+                  <span class="text-slate-400"><span class="text-sky-400 font-semibold">${row.vasc}% Vasc</span> · <span class="text-red-400 font-semibold">${row.card}% Card</span></span>
+                </div>
+                <div class="w-full h-2.5 rounded-full bg-slate-800 overflow-hidden flex">
+                  <div style="width:${row.vasc}%" class="bg-sky-400 h-full"></div>
+                  <div style="width:${row.card}%" class="bg-red-500 h-full"></div>
+                  <div style="width:${row.other}%" class="bg-slate-500 h-full"></div>
+                </div>
+              </div>
+            `).join('')}
+            <div class="flex items-center gap-3 text-[10px] text-slate-400 pt-1">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Vascular</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-red-500"></span>Cardiac</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-slate-500"></span>IC / IR</span>
+            </div>
+          </div>
+
+          ${cardList.length ? `
+            <div class="space-y-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-red-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-red-500"></span>Cardiac Surgery Core Procedures</h3>
+              ${cardList.map(p => `<div class="p-2.5 rounded-xl bg-red-500/5 border border-red-500/20"><div class="text-xs font-bold text-red-200">${p.cat}</div><div class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">${p.items}</div></div>`).join('')}
+            </div>
+          ` : ''}
+
+          ${vascList.length ? `
+            <div class="space-y-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-sky-400 flex items-center gap-1.5"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Vascular Surgery Core Procedures</h3>
+              ${vascList.map(p => `<div class="p-2.5 rounded-xl bg-sky-500/5 border border-sky-500/20"><div class="text-xs font-bold text-sky-200">${p.cat}</div><div class="text-[11px] text-slate-300 mt-0.5 leading-relaxed">${p.items}</div></div>`).join('')}
+            </div>
+          ` : ''}
+
+          ${(!cardList.length && !vascList.length) ? '<p class="text-xs text-slate-400 text-center py-6">No matching surgeries found.</p>' : ''}
+        </div>
+      `;
+
+      const inp = document.getElementById('proc-search-input');
+      if (inp) {
+        inp.addEventListener('input', (e) => {
+          appState.procSearch = e.target.value;
+          renderProceduresTab();
+          const newInp = document.getElementById('proc-search-input');
+          if (newInp) { newInp.focus(); newInp.setSelectionRange(newInp.value.length, newInp.value.length); }
+        });
+      }
+      panelBody.querySelectorAll('.pf-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          appState.procFilter = btn.dataset.pf;
+          renderProceduresTab();
+        });
+      });
+    }
+
+    function renderGovernanceTab() {
+      panelBody.innerHTML = `
+        <div class="space-y-3.5 text-xs leading-relaxed">
+          <div class="p-3 rounded-xl bg-slate-900/90 border border-slate-800">
+            <h2 class="text-sm font-bold text-white">Why Is Vascular Often Grouped Under Cardiac Surgery?</h2>
+            <p class="text-slate-300 mt-1.5">
+              Both specialties grew out of mid-20th-century unified "cardiovascular surgery" pioneered by surgeons like Michael DeBakey and Stanley Crawford (<a href="https://vascular.org/trainees-students/training/program-profiles" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">SVS</a>). While they diverged into separate boards in the US and Europe, many hospitals in Asia still group them administratively under <strong>CTVS (Cardiothoracic &amp; Vascular Surgery)</strong>.
+            </p>
+          </div>
+          <div class="space-y-2">
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400">Global Governance Comparison</h3>
+            <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+              <div class="font-bold text-white">United States (ABTS vs. VSB-ABS)</div>
+              <p class="text-slate-300">Vascular Surgery became a primary specialty in July 2006 with its own 0+5 residency (<a href="https://www.absurgery.org/about-abs/surgeon-leadership/vascular-surgery-board/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">ABS VSB</a>). A May 2025 SVS poll split 51% federated under ABS vs. 49% free-standing ABMS board (<a href="https://vascular.org/news-advocacy/articles-press-releases/federated-or-free-standing-vsb-svs-member-opinion-poll" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">SVS 2025</a>).</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+              <div class="font-bold text-white">Europe (EACTS vs. ESVS / UEMS)</div>
+              <p class="text-slate-300">Full UEMS specialty autonomy for Vascular Surgery granted in 2004 (FEBVS exam since 1996). Separate societies (EACTS &amp; ESVS) collaborate on aortic disease (<a href="https://www.diva-portal.org/smash/get/diva2:2109221/FULLTEXT01.pdf" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">ESVS 2026</a>).</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+              <div class="font-bold text-amber-300">Singapore (Hybrid Model)</div>
+              <p class="text-slate-300">MOH SAB recognizes <strong>Cardiothoracic Surgery</strong> as a standalone specialty (<a href="https://isomer-user-content.by.gov.sg/91/f13720d2-b82d-4408-80bf-2139ebe400d1/Cardiothoracic%20Surgery%20%E2%80%93%20Specialty%20Training%20Requirement%20(6%20Jul%202026).pdf" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">MOH STR 2026</a>), while Vascular Surgeons hold General Surgery accreditation + vascular fellowship. <strong>SingHealth</strong> separates CTS (<a href="https://www.nhcs.com.sg/our-specialties/cardiothoracic-surgery" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">NHCS</a>) and Vascular (<a href="https://www.sgh.com.sg/our-specialties/vascular-surgery/understanding-chronic-limb-threatening-ischaemia" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">SGH</a>), whereas <strong>NUHS</strong> houses both as separate divisions inside CTVS (<a href="https://www.nuhcs.com.sg/our-services/peaks-of-excellence/minimally-invasive-cardiothoracic-surgery" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">NUHCS</a>).</p>
+            </div>
+            <div class="p-3 rounded-xl bg-slate-900/70 border border-slate-800 space-y-1">
+              <div class="font-bold text-white">India &amp; Parts of Asia</div>
+              <p class="text-slate-300">Unified CTVS departments and MCh/DNB degrees remain widespread alongside growing standalone vascular surgery centers (<a href="https://www.fortishealthcare.com/blogs/cardiologist-or-heart-surgeon-chennai-who-treats-what" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">Fortis</a>).</p>
+            </div>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1">
+            <div class="font-bold text-amber-300">Active Guideline Debate (2024–2026)</div>
+            <p class="text-slate-300">
+              For <strong>uncomplicated Type B Aortic Dissection</strong>, the <a href="https://pmc.ncbi.nlm.nih.gov/articles/PMC11702006/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2024 ESC PAAD Guidelines</a> suggest subacute TEVAR (15–90 days, Class IIa) when anatomy is favorable, whereas the <a href="https://pubmed.ncbi.nlm.nih.gov/41448425/" target="_blank" rel="noopener noreferrer" class="text-sky-400 underline">2026 ESVS Guidelines</a> maintain optimal medical therapy as standard pending trials (IMPROVE-AD, SUNDAY, EARNEST).
+            </p>
+          </div>
+        </div>
+      `;
+    }
+
+    // =========================================================================
+    // 7. UI EVENT BINDINGS
+    // =========================================================================
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toast._t);
+      toast._t = setTimeout(() => toast.classList.add('hidden'), 2600);
+    }
+
+    function updateFilterButtons() {
+      document.querySelectorAll('.filter-btn').forEach(btn => {
+        const active = btn.dataset.filter === appState.activeFilter;
+        btn.classList.toggle('bg-slate-700', active && btn.dataset.filter === 'all');
+        btn.classList.toggle('bg-red-500/30', active && btn.dataset.filter === 'cardiac');
+        btn.classList.toggle('bg-amber-500/30', active && btn.dataset.filter === 'overlap');
+        btn.classList.toggle('bg-sky-500/30', active && btn.dataset.filter === 'vascular');
+        btn.classList.toggle('text-white', active);
+      });
+    }
+
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        appState.activeFilter = btn.dataset.filter;
+        updateFilterButtons();
+        applyVisualMaterials();
+        if (appState.activeFilter === 'cardiac') flyToPreset('heart');
+        else if (appState.activeFilter === 'overlap') flyToPreset('arch');
+        else if (appState.activeFilter === 'vascular') flyToPreset('full');
+      });
+    });
+
+    document.querySelectorAll('.path-btn').forEach(btn => {
+      btn.addEventListener('click', () => setPathology(btn.dataset.path));
+    });
+
+    document.querySelectorAll('.cam-btn').forEach(btn => {
+      btn.addEventListener('click', () => flyToPreset(btn.dataset.cam));
+    });
+
+    document.querySelectorAll('.panel-tab').forEach(btn => {
+      btn.addEventListener('click', () => {
+        appState.activeTab = btn.dataset.tab;
+        renderPanel();
+      });
+    });
+
+    function bindLayerToggle(id, stateKey, onLabel, offLabel, activeColorClass, cb) {
+      const btn = document.getElementById(id);
+      btn.addEventListener('click', () => {
+        appState[stateKey] = !appState[stateKey];
+        const on = appState[stateKey];
+        btn.textContent = on ? onLabel : offLabel;
+        btn.classList.toggle(activeColorClass, on);
+        btn.classList.toggle('text-slate-400', !on);
+        if (cb) cb(on);
+      });
+    }
+    bindLayerToggle('tog-body', 'showBody', 'Body Shell: ON', 'Body Shell: OFF', 'text-sky-300', on => { bodyGroup.visible = on; });
+    bindLayerToggle('tog-skeleton', 'showSkeleton', 'Skeleton & Organs: ON', 'Skeleton & Organs: OFF', 'text-slate-200', on => { skeletonGroup.visible = on; });
+    bindLayerToggle('tog-veins', 'showVeins', 'Venous Tree: ON', 'Venous Tree: OFF', 'text-indigo-300', on => { venousGroup.visible = on; });
+    bindLayerToggle('tog-zones', 'showZones', 'Ishimaru Z0–11: ON', 'Ishimaru Z0–11: OFF', 'text-amber-300', on => { labelsLayer.style.display = on ? 'block' : 'none'; });
+    bindLayerToggle('tog-pulse', 'heartbeat', 'Heartbeat: ON', 'Heartbeat: OFF', 'text-red-300');
+    bindLayerToggle('tog-rotate', 'autoRotate', 'Auto-Rotate: ON', 'Auto-Rotate: OFF', 'text-emerald-300');
+
+    const btnPresent = document.getElementById('btn-present');
+    const presExitBtn = document.getElementById('pres-exit-btn');
+    function togglePresentation() {
+      document.body.classList.toggle('presentation-mode');
+      setTimeout(resizeViewport, 50);
+    }
+    btnPresent.addEventListener('click', togglePresentation);
+    presExitBtn.addEventListener('click', togglePresentation);
+
+    const sidePanel = document.getElementById('side-panel');
+    document.getElementById('btn-mobile-panel').addEventListener('click', () => {
+      sidePanel.classList.toggle('hidden');
+      sidePanel.classList.toggle('flex');
+    });
+    document.getElementById('btn-close-mobile').addEventListener('click', () => {
+      sidePanel.classList.add('hidden');
+      sidePanel.classList.remove('flex');
+    });
+
+    document.getElementById('btn-snapshot').addEventListener('click', () => {
+      try {
+        renderer.render(scene, camera);
+        const url = renderer.domElement.toDataURL('image/png');
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'cardiovasc-3d-ultimate-snapshot.png';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('Saved 3D PNG snapshot for your slides');
+      } catch (err) {
+        showToast('Snapshot export unavailable in this browser');
+      }
+    });
+
+    // =========================================================================
+    // 8. RESIZE & ANIMATION LOOP
+    // =========================================================================
+    function resizeViewport() {
+      const w = canvasWrap.clientWidth || window.innerWidth;
+      const h = canvasWrap.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    }
+    window.addEventListener('resize', resizeViewport);
+    resizeViewport();
+
+    const clock = new THREE.Clock();
+    const tmpVec = new THREE.Vector3();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.getElapsedTime();
+
+      if (appState.autoRotate && !isDragging) {
+        camState.goalTheta += 0.0045;
+      }
+
+      const lerpAmt = 0.085;
+      camState.theta += (camState.goalTheta - camState.theta) * lerpAmt;
+      camState.phi += (camState.goalPhi - camState.phi) * lerpAmt;
+      camState.radius += (camState.goalRadius - camState.radius) * lerpAmt;
+      camState.target.lerp(camState.goalTarget, lerpAmt);
+
+      camera.position.set(
+        camState.target.x + camState.radius * Math.sin(camState.phi) * Math.sin(camState.theta),
+        camState.target.y + camState.radius * Math.cos(camState.phi),
+        camState.target.z + camState.radius * Math.sin(camState.phi) * Math.cos(camState.theta)
+      );
+      camera.lookAt(camState.target);
+
+      if (appState.heartbeat) {
+        const beat = Math.pow(Math.max(0, Math.sin(t * 3.55)), 8) * 0.048 +
+                     Math.pow(Math.max(0, Math.sin(t * 3.55 - 0.55)), 12) * 0.024;
+        heartPulseGroup.scale.set(1 + beat, 1 + beat * 0.72, 1 + beat);
+      } else {
+        heartPulseGroup.scale.set(1, 1, 1);
+      }
+
+      // Pulse active pathology overlay
+      if (appState.activePathology !== 'none' && pathologyMeshes[appState.activePathology]) {
+        const pm = pathologyMeshes[appState.activePathology];
+        pm.material.emissiveIntensity = 0.55 + 0.35 * Math.sin(t * 4.5);
+      }
+
+      renderer.render(scene, camera);
+
+      if (appState.showZones) {
+        const w = canvasWrap.clientWidth;
+        const h = canvasWrap.clientHeight;
+        zoneLabelEls.forEach(z => {
+          tmpVec.copy(z.pos).project(camera);
+          if (tmpVec.z > 1) {
+            z.el.style.opacity = '0';
+            z.el.style.pointerEvents = 'none';
+          } else {
+            const x = (tmpVec.x * 0.5 + 0.5) * w;
+            const y = (-tmpVec.y * 0.5 + 0.5) * h;
+            z.el.style.left = x + 'px';
+            z.el.style.top = y + 'px';
+            const isSel = z.id === appState.selectedId;
+            z.el.style.opacity = isSel ? '1' : '0.88';
+            z.el.style.boxShadow = isSel ? '0 0 0 2px #ffffff, 0 4px 12px rgba(0,0,0,0.6)' : '0 2px 6px rgba(0,0,0,0.45)';
+            z.el.style.pointerEvents = 'auto';
+          }
+        });
+      }
+    }
+
+    applyVisualMaterials();
+    renderPanel();
+    animate();
+  })();
+  </script>
+</body>
+</html>
+```
