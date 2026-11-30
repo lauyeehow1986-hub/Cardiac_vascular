@@ -8,7 +8,7 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
 (async () => {
   let html = fs.readFileSync(htmlPath, 'utf8');
   if (opt('hook')) html = html.replace(/\n    animate\(\);\n  \}\)\(\);/, "\n    animate();\n    window.__cv={THREE,scene,camera,rootGroup,realBodyGroup,fallbackBodyGroup,interactiveMeshes,structureMeshes,flowTracks,camState,CAMERA_PRESETS,flyToPreset,get loaded(){return loadedRealCount;}};\n  })();");
-  const tw = fs.readFileSync(path.join(__dirname, 'tw.css'), 'utf8');
+  const tw = fs.readFileSync(path.join(__dirname, '..', 'css', 'tailwind.css'), 'utf8');
   const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const logs = [];
