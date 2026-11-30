@@ -231,6 +231,7 @@
         <div class="glass rounded-2xl p-1.5 flex items-center gap-1 shadow-2xl whitespace-nowrap" id="camera-presets">
           <button type="button" data-cam="full" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-700 text-white transition">Full Body</button>
           <button type="button" data-cam="heart" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-slate-800/80 transition">Heart &amp; Root</button>
+          <button type="button" data-cam="coronary" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-rose-300 hover:bg-rose-500/15 transition">Coronaries</button>
           <button type="button" data-cam="arch" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-300 hover:bg-amber-500/15 transition">Arch &amp; Thoracic</button>
           <button type="button" data-cam="taaa" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-amber-300 hover:bg-amber-500/15 transition">Thoracoabdominal</button>
           <button type="button" data-cam="carotid" class="cam-btn px-3 py-1.5 rounded-xl text-xs font-semibold text-sky-300 hover:bg-sky-500/15 transition">Carotid &amp; Neck</button>
@@ -268,8 +269,10 @@
     // =========================================================================
     const HRA_BASE = 'https://raw.githubusercontent.com/hubmapconsortium/ccf-3d-reference-object-library/f1a3a63f110e27ff0736047d52d04dba5d3087f9';
     const REAL_CT_GLBS = {
-      body:  HRA_BASE + '/Assets/body4Mesh_1338.glb',
+      // All four live in the same VH_M reference frame (metres) and are placed with one transform.
+      body:  HRA_BASE + '/VH_Male/v1.2/VH_M_Skin.glb',
       heart: HRA_BASE + '/VH_Male/v1.2/VH_M_Heart.glb',
+      cardiacVasculature: HRA_BASE + '/VH_Male/v1.2/VH_M_Blood_Vasculature_Heart.glb',
       lungs: HRA_BASE + '/VH_Male/v1.2/VH_M_Lung.glb'
     };
 
@@ -563,7 +566,7 @@
         name: 'Iliofemoral Large-Bore Access Zone (CFA/SFA)',
         specialty: 'overlap',
         badge: 'Overlap — TAVR, VA-ECMO & MCS Access/Bailout',
-        ishimaru: 'Zone 11 / CFA',
+        ishimaru: 'CFA + proximal SFA (distal to Zone 11)',
         camera: 'limbs',
         summary: 'Common femoral and proximal superficial femoral arteries serving as the primary conduit for structural heart devices, VA-ECMO, Impella CP, and peripheral CPB.',
         owner: 'Percutaneous access is shared (Cardiac / IC / Intensivists); open cutdowns, distal perfusion conduits, and limb-ischemia bailout are led by Vascular Surgery (or Cardiac in postcardiotomy units).',
@@ -580,7 +583,9 @@
         },
         sources: [
           { label: 'VA-ECMO Vascular Complications Review (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11396245/' },
-          { label: 'SFCTCV Nationwide TAVR Survey (2025)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11938354/' }
+          { label: 'SFCTCV Nationwide TAVR Survey (2025)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11938354/' },
+          { label: 'Vascular Complications in TAVR — Heart Team & Vascular Involvement (2021)', url: 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8584339/' },
+          { label: 'ELSO Ultrasound Guidance for VA-ECMO — DPC in proximal SFA', url: 'https://elso.org/Portals/0/Files/elso_Ultrasoundguidance_vaecmo_guidelines_May2015.pdf' }
         ]
       },
       carotid_arteries: {
@@ -1182,25 +1187,120 @@
       return new THREE.Mesh(geom, mat);
     }
 
-    // ---- FALLBACK BODY ----
+    // =========================================================================
+    // 3b. ONE SHARED ANATOMICAL COORDINATE FRAME (fixes vessels "leaving" the body)
+    // -------------------------------------------------------------------------
+    // Every procedural structure below is authored in the NIH HuBMAP Visible
+    // Human Male (VH_M) reference frame — metres, +x = patient LEFT, +y = cranial,
+    // +z = anterior — and mapped to scene units by ONE uniform scale. The real
+    // CT-derived GLBs (skin, heart, lungs, cardiac vasculature) share that frame
+    // and are placed with the SAME transform (no per-model re-normalisation), so
+    // vessels, organs and the body shell stay co-registered.
+    //  · Aorta, arch branches, cavae, visceral & renal centrelines were extracted
+    //    from VH_M_Blood_Vasculature.glb (principal-curve fit of each mesh).
+    //  · Limb arteries/veins (absent from the HRA vasculature) are routed through
+    //    limb cross-sections sliced from VH_M_Skin.glb.
+    //  See tools/ in the repository for the extraction + containment-test scripts.
+    // =========================================================================
+    const VH_SCALE = 9.56; // 1.83 m VH_M skin  ->  17.5 scene units (keeps the original framing)
+    const S = v => v * VH_SCALE;
+    const M = (x, y, z) => new THREE.Vector3(x * VH_SCALE, y * VH_SCALE, z * VH_SCALE);
+    const MA = pts => pts.map(p => [p[0] * VH_SCALE, p[1] * VH_SCALE, p[2] * VH_SCALE]);
+    const curveM = pts => new THREE.CatmullRomCurve3(pts.map(p => M(p[0], p[1], p[2])));
+    const mirrorX = pts => pts.map(p => [-p[0], p[1], p[2]]);
+    const onSide = (pts, side) => (side === 1 ? pts : mirrorX(pts)); // authored on patient-left (+x)
+    const HEART_CENTER_M = [0.019, 0.476, 0.0375]; // centre of VH_M_Heart.glb bounds
+
+    function addVesselM(ptsM, rStartM, rEndM, hex, sid, spec, parent = rootGroup, opts = {}) {
+      const o = { ...opts };
+      if (opts.radiusFnM) o.radiusFn = u => opts.radiusFnM(u) * VH_SCALE;
+      return addTaperedVessel(MA(ptsM), S(rStartM), S(rEndM), hex, sid, spec, parent, o);
+    }
+
+    // ---- CANONICAL CENTRELINES (VH_M metres) ----
+    const AORTA = {
+      z0ab: [[0.006, 0.498, 0.027], [0.001, 0.508, 0.030], [-0.004, 0.518, 0.031]],
+      z0c:  [[-0.004, 0.518, 0.031], [-0.008, 0.531, 0.031], [-0.007, 0.542, 0.028], [0.001, 0.549, 0.023]],
+      z1_2: [[0.001, 0.549, 0.023], [0.005, 0.557, 0.018], [0.010, 0.560, 0.010], [0.014, 0.555, 0.000], [0.015, 0.548, -0.009]],
+      z3_4: [[0.015, 0.548, -0.009], [0.015, 0.540, -0.018], [0.013, 0.528, -0.025], [0.013, 0.494, -0.031], [0.013, 0.455, -0.030]],
+      z5_8: [[0.013, 0.455, -0.030], [0.013, 0.420, -0.027], [0.013, 0.388, -0.021], [0.013, 0.358, -0.014], [0.012, 0.328, -0.002], [0.012, 0.297, 0.009]],
+      z9:   [[0.012, 0.297, 0.009], [0.013, 0.266, 0.017], [0.012, 0.234, 0.022], [0.011, 0.196, 0.025]]
+    };
+    const BIFURCATION = [0.011, 0.196, 0.025];
+    // Patient-left iliofemoral axis (mirrored for the right; origin stays at the true bifurcation)
+    const L_CIA = [BIFURCATION, [0.030, 0.165, 0.027], [0.045, 0.135, 0.026]];
+    const L_EIA = [[0.045, 0.135, 0.026], [0.056, 0.105, 0.034], [0.066, 0.075, 0.045], [0.075, 0.050, 0.055]];
+    // CFA + proximal SFA = shared large-bore access zone (ELSO: distal perfusion cannula sits in the proximal SFA)
+    const L_CFA = [[0.075, 0.050, 0.055], [0.081, 0.025, 0.061], [0.085, -0.005, 0.062], [0.090, -0.035, 0.059], [0.094, -0.060, 0.055]];
+    const L_SFA = [[0.094, -0.060, 0.055], [0.098, -0.100, 0.048], [0.103, -0.150, 0.038], [0.112, -0.250, 0.018], [0.122, -0.340, -0.010], [0.135, -0.400, -0.040]];
+    const L_POP = [[0.135, -0.400, -0.040], [0.148, -0.450, -0.070], [0.155, -0.520, -0.085]];
+    const L_ATA = [[0.155, -0.520, -0.085], [0.165, -0.560, -0.065], [0.178, -0.650, -0.068], [0.192, -0.750, -0.068], [0.200, -0.830, -0.055], [0.212, -0.880, 0.000], [0.214, -0.888, 0.020]];
+    const L_PTA = [[0.155, -0.520, -0.085], [0.162, -0.600, -0.100], [0.180, -0.700, -0.108], [0.190, -0.800, -0.100], [0.195, -0.860, -0.080], [0.205, -0.895, -0.040]];
+    const L_PFA = [[0.085, -0.005, 0.062], [0.098, -0.040, 0.045], [0.112, -0.100, 0.020], [0.120, -0.180, 0.000]];
+    const L_IIA = [[0.045, 0.135, 0.026], [0.048, 0.110, 0.000], [0.045, 0.085, -0.030]];
+
+    // Upper limb (patient-left; right mirrored). Brachial runs on the medial side of the A-posed arm.
+    const L_SUBCLAV_AXILLARY = [[0.024, 0.607, 0.008], [0.035, 0.614, 0.005], [0.055, 0.613, 0.000], [0.085, 0.600, -0.008], [0.120, 0.578, -0.015], [0.155, 0.540, -0.020]];
+    const L_BRACHIAL = [[0.155, 0.540, -0.020], [0.180, 0.495, -0.012], [0.205, 0.440, -0.005], [0.228, 0.385, -0.005], [0.250, 0.330, -0.008], [0.272, 0.285, -0.006]];
+    const L_RADIAL = [[0.272, 0.285, -0.006], [0.292, 0.250, 0.000], [0.316, 0.205, 0.000], [0.340, 0.165, -0.002], [0.366, 0.128, 0.000], [0.392, 0.105, 0.004]];
+    const L_ULNAR = [[0.272, 0.285, -0.006], [0.284, 0.245, -0.008], [0.306, 0.200, -0.008], [0.330, 0.160, -0.008], [0.356, 0.125, -0.006], [0.382, 0.098, -0.004]];
+    // Supra-aortic trunks & cervical arteries
+    const INNOMINATE = [[-0.004, 0.552, 0.021], [-0.006, 0.567, 0.022], [-0.009, 0.576, 0.023], [-0.016, 0.588, 0.024], [-0.025, 0.605, 0.024]];
+    const L_CCA_PROX = [[0.008, 0.558, 0.016], [0.011, 0.578, 0.018], [0.015, 0.592, 0.020], [0.019, 0.604, 0.022]];
+    const L_LSA_PROX = [[0.014, 0.556, 0.002], [0.016, 0.578, 0.004], [0.019, 0.592, 0.007], [0.024, 0.607, 0.008]];
+    const L_CCA = [[0.019, 0.604, 0.022], [0.024, 0.618, 0.024], [0.027, 0.632, 0.026], [0.030, 0.655, 0.028], [0.031, 0.672, 0.030]];
+    const R_CCA = [[-0.025, 0.605, 0.024], [-0.027, 0.620, 0.025], [-0.029, 0.640, 0.027], [-0.030, 0.655, 0.028], [-0.031, 0.672, 0.030]];
+    const L_ICA = [[0.031, 0.672, 0.030], [0.033, 0.690, 0.024], [0.035, 0.715, 0.016], [0.033, 0.740, 0.012], [0.028, 0.760, 0.012]];
+    const L_ECA = [[0.031, 0.672, 0.030], [0.030, 0.690, 0.037], [0.033, 0.710, 0.045], [0.038, 0.730, 0.050]];
+    const L_VERT = [[0.030, 0.612, 0.006], [0.028, 0.630, -0.010], [0.027, 0.660, -0.020], [0.024, 0.700, -0.022], [0.016, 0.735, -0.015]];
+    // Visceral & renal (HRA centrelines; note HRA swaps the renal L/R labels — corrected here)
+    const CELIAC = [[0.012, 0.330, 0.005], [0.012, 0.340, 0.014], [0.016, 0.349, 0.018]];
+    const HEPATIC = [[0.016, 0.349, 0.018], [0.000, 0.352, 0.024], [-0.020, 0.356, 0.025], [-0.035, 0.362, 0.022]];
+    const SPLENIC = [[0.016, 0.349, 0.018], [0.040, 0.355, 0.005], [0.070, 0.370, -0.020], [0.095, 0.380, -0.030]];
+    const SMA = [[0.012, 0.318, 0.010], [0.010, 0.316, 0.026], [0.010, 0.311, 0.039], [0.013, 0.300, 0.047], [0.012, 0.280, 0.050], [0.006, 0.240, 0.052]];
+    const R_RENAL = [[0.008, 0.303, 0.006], [-0.010, 0.304, 0.004], [-0.030, 0.305, -0.002], [-0.048, 0.312, -0.006], [-0.060, 0.315, -0.010]];
+    const L_RENAL = [[0.016, 0.301, 0.006], [0.030, 0.302, 0.004], [0.042, 0.307, -0.003], [0.053, 0.313, -0.015], [0.062, 0.316, -0.020]];
+    const IMA = [[0.014, 0.205, 0.028], [0.019, 0.188, 0.031], [0.022, 0.170, 0.031], [0.030, 0.150, 0.030]];
+    // Pulmonary trunk (procedural stand-in; replaced by the real HRA mesh when it loads)
+    const PULM_TRUNK = [[0.012, 0.512, 0.040], [0.018, 0.524, 0.034], [0.020, 0.532, 0.022], [0.016, 0.533, 0.010]];
+    const L_PA = [[0.016, 0.533, 0.010], [0.030, 0.533, 0.002], [0.042, 0.532, -0.009], [0.049, 0.519, -0.020]];
+    const R_PA = [[0.016, 0.533, 0.010], [0.000, 0.524, 0.006], [-0.012, 0.518, 0.006], [-0.019, 0.523, 0.002]];
+    // Venous
+    const SVC = [[-0.024, 0.505, 0.012], [-0.029, 0.518, 0.022], [-0.028, 0.533, 0.018], [-0.027, 0.548, 0.017], [-0.022, 0.557, 0.024]];
+    const L_BCV = [[-0.022, 0.557, 0.024], [-0.010, 0.562, 0.031], [0.007, 0.573, 0.029], [0.022, 0.582, 0.026], [0.034, 0.597, 0.026], [0.043, 0.607, 0.028]];
+    const R_BCV = [[-0.022, 0.557, 0.024], [-0.031, 0.570, 0.024], [-0.034, 0.585, 0.022], [-0.043, 0.600, 0.025]];
+    const L_IJV = [[0.043, 0.607, 0.028], [0.041, 0.630, 0.027], [0.039, 0.660, 0.023], [0.040, 0.700, 0.012], [0.036, 0.735, 0.000]];
+    const L_AXV = [[0.043, 0.607, 0.028], [0.070, 0.603, 0.012], [0.100, 0.590, 0.000], [0.130, 0.565, -0.008], [0.160, 0.530, -0.010], [0.185, 0.490, -0.004], [0.210, 0.435, 0.002], [0.232, 0.380, 0.002], [0.255, 0.325, -0.002], [0.275, 0.280, 0.000]];
+    const IVC_INFRA = [[0.000, 0.172, 0.019], [-0.004, 0.205, 0.020], [-0.008, 0.250, 0.018], [-0.016, 0.285, 0.012], [-0.022, 0.318, 0.004], [-0.026, 0.352, -0.005]];
+    const IVC_CAVOATRIAL = [[-0.026, 0.352, -0.005], [-0.027, 0.383, -0.012], [-0.025, 0.410, -0.014], [-0.024, 0.430, -0.004], [-0.022, 0.448, 0.006]];
+    const L_LEG_DEEP_VEIN = [[0.190, -0.800, -0.105], [0.178, -0.700, -0.115], [0.160, -0.600, -0.105], [0.150, -0.500, -0.090], [0.135, -0.420, -0.060], [0.117, -0.340, -0.020], [0.105, -0.250, 0.008], [0.095, -0.150, 0.028], [0.085, -0.060, 0.045], [0.070, 0.000, 0.058], [0.064, 0.040, 0.050]];
+    const L_ILIAC_VEIN = [[0.064, 0.040, 0.050], [0.058, 0.062, 0.039], [0.052, 0.080, 0.028], [0.046, 0.096, 0.018], [0.040, 0.111, 0.007], [0.030, 0.134, 0.008], [0.020, 0.153, 0.014], [0.000, 0.172, 0.019]];
+    const R_ILIAC_VEIN = [[-0.064, 0.040, 0.050], [-0.048, 0.062, 0.042], [-0.043, 0.090, 0.030], [-0.039, 0.108, 0.021], [-0.030, 0.127, 0.011], [-0.019, 0.151, 0.017], [0.000, 0.172, 0.019]];
+    const L_GSV = [[0.182, -0.840, -0.062], [0.176, -0.750, -0.072], [0.145, -0.620, -0.080], [0.110, -0.460, -0.060], [0.085, -0.350, -0.020], [0.070, -0.220, 0.030], [0.068, -0.100, 0.065], [0.070, -0.020, 0.068], [0.068, 0.000, 0.060]];
+    const ilSide = (pts, side) => (side === 1 ? pts : pts.map(p => (p === BIFURCATION ? p : [-p[0], p[1], p[2]])));
+
+    // ---- FALLBACK BODY (lofted from VH_M_Skin cross-sections; used offline) ----
     function buildFallbackBody() {
       const glassMat = trackedGlassMat(0x7dd3fc, 2.35, 0.45);
-      const torsoStations = [
-        { y: 8.6, rx: 0.05, rz: 0.05 }, { y: 8.1, rx: 0.76, rz: 0.88 }, { y: 7.2, rx: 0.68, rz: 0.80 },
-        { y: 6.4, rx: 0.45, rz: 0.48 }, { y: 5.6, rx: 1.45, rz: 0.80 }, { y: 5.1, rx: 2.08, rz: 1.04 },
-        { y: 3.6, rx: 1.78, rz: 1.10 }, { y: 1.5, rx: 1.44, rz: 0.96 }, { y: -0.5, rx: 1.70, rz: 1.06 },
-        { y: -1.8, rx: 0.65, rz: 0.52 }
-      ];
-      fallbackBodyGroup.add(buildLoftedMesh(torsoStations, 30, glassMat));
+      const st = arr => arr.map(([y, rx, rz, cx, cz]) => ({ y: S(y), rx: S(rx), rz: S(rz), cx: S(cx || 0), cz: S(cz || 0) }));
+      fallbackBodyGroup.add(buildLoftedMesh(st([
+        [0.915, 0.010, 0.010, 0, 0.000], [0.900, 0.046, 0.060, 0, 0.006], [0.860, 0.075, 0.092, 0, 0.009], [0.780, 0.089, 0.110, 0, 0.022],
+        [0.700, 0.065, 0.097, 0, 0.010], [0.660, 0.091, 0.080, 0, -0.014], [0.620, 0.190, 0.080, 0, -0.024], [0.580, 0.230, 0.100, 0, -0.025],
+        [0.500, 0.235, 0.133, 0, -0.018], [0.440, 0.195, 0.142, 0, -0.002], [0.380, 0.178, 0.138, 0, 0.006], [0.300, 0.167, 0.134, 0, 0.014],
+        [0.220, 0.162, 0.129, 0, 0.025], [0.140, 0.165, 0.133, 0, 0.018], [0.060, 0.186, 0.144, 0, -0.007], [0.000, 0.205, 0.139, 0, -0.015],
+        [-0.080, 0.227, 0.114, 0, 0.003], [-0.110, 0.120, 0.080, 0, 0.000]
+      ]), 30, glassMat));
       [-1, 1].forEach(side => {
-        fallbackBodyGroup.add(buildLoftedMesh([
-          { y: 5.2, rx: 0.54, rz: 0.54, cx: side * 2.0 }, { y: 2.7, rx: 0.37, rz: 0.38, cx: side * 2.6 },
-          { y: -0.1, rx: 0.22, rz: 0.17, cx: side * 3.06 }, { y: -1.1, rx: 0.14, rz: 0.08, cx: side * 3.14 }
-        ], 18, glassMat));
-        fallbackBodyGroup.add(buildLoftedMesh([
-          { y: -1.3, rx: 0.82, rz: 0.86, cx: side * 0.88 }, { y: -4.6, rx: 0.48, rz: 0.50, cx: side * 0.82 },
-          { y: -7.9, rx: 0.27, rz: 0.30, cx: side * 0.80 }, { y: -8.6, rx: 0.28, rz: 0.58, cx: side * 0.82, cz: 0.24 }
-        ], 20, glassMat));
+        fallbackBodyGroup.add(buildLoftedMesh(st([
+          [0.560, 0.050, 0.060, 0.140, -0.020], [0.520, 0.065, 0.070, 0.170, -0.018], [0.460, 0.055, 0.065, 0.200, -0.015], [0.380, 0.052, 0.066, 0.244, -0.019],
+          [0.300, 0.050, 0.050, 0.278, -0.023], [0.220, 0.052, 0.039, 0.318, -0.021], [0.140, 0.040, 0.028, 0.371, -0.010], [0.100, 0.058, 0.030, 0.420, 0.001],
+          [0.040, 0.048, 0.017, 0.437, 0.007], [0.000, 0.030, 0.012, 0.460, 0.020]
+        ].map(r => [r[0], r[1], r[2], side * r[3], r[4]])), 18, glassMat));
+        fallbackBodyGroup.add(buildLoftedMesh(st([
+          [-0.060, 0.110, 0.110, 0.105, 0.000], [-0.150, 0.104, 0.102, 0.129, 0.004], [-0.250, 0.086, 0.090, 0.139, 0.004], [-0.350, 0.072, 0.075, 0.143, 0.002],
+          [-0.450, 0.066, 0.076, 0.152, -0.039], [-0.550, 0.071, 0.072, 0.159, -0.072], [-0.650, 0.054, 0.057, 0.178, -0.083], [-0.750, 0.037, 0.048, 0.196, -0.090],
+          [-0.830, 0.046, 0.067, 0.202, -0.088], [-0.880, 0.052, 0.106, 0.215, -0.048], [-0.915, 0.030, 0.030, 0.221, 0.014]
+        ].map(r => [r[0], r[1], r[2], side * r[3], r[4]])), 20, glassMat));
       });
     }
 
@@ -1210,71 +1310,63 @@
         color: 0xcbd5e1, roughness: 0.55, metalness: 0.05, transparent: true, opacity: 0.17, depthWrite: false,
         clippingPlanes: [axialClipPlane]
       });
-      for (let i = 0; i < 20; i++) {
-        const t = i / 19, y = 6.2 - t * 7.25, z = -0.62 - Math.sin(t * Math.PI * 1.35) * 0.14, r = 0.19 + t * 0.12;
-        const vert = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.05, 0.22, 12), boneMat);
-        vert.position.set(0, y, z);
+      const spineZ = y => (y > 0.50 ? -0.050 - (0.62 - y) * 0.21 : y > 0.30 ? -0.075 + (0.50 - y) * 0.15 : y > 0.16 ? -0.045 + (0.30 - y) * 0.18 : -0.020 - (0.16 - y) * 0.55);
+      for (let i = 0; i < 22; i++) {
+        const t = i / 21, y = 0.625 - t * 0.50, r = 0.012 + t * 0.010;
+        const vert = new THREE.Mesh(new THREE.CylinderGeometry(S(r), S(r * 1.05), S(0.018), 12), boneMat);
+        vert.position.copy(M(0, y, spineZ(y)));
         skeletonGroup.add(vert);
       }
-      const sternum = new THREE.Mesh(new THREE.BoxGeometry(0.36, 1.55, 0.09), boneMat);
-      sternum.position.set(0, 4.25, 0.86);
+      const sternum = new THREE.Mesh(new THREE.BoxGeometry(S(0.034), S(0.15), S(0.010)), boneMat);
+      sternum.position.copy(M(0, 0.500, 0.108));
       skeletonGroup.add(sternum);
-
       [-1, 1].forEach(side => {
-        const clavCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.16, 5.18, 0.78), new THREE.Vector3(side * 0.95, 5.32, 0.66), new THREE.Vector3(side * 1.82, 5.26, 0.15)
-        ]);
-        skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(clavCurve, 16, 0.055, 8, false), boneMat));
+        skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curveM(onSide([[0.016, 0.590, 0.048], [0.080, 0.598, 0.040], [0.160, 0.592, -0.010]], side)), 16, S(0.005), 8, false), boneMat));
       });
-
       for (let r = 0; r < 10; r++) {
-        const f = r / 9, yBack = 5.10 - f * 2.85, yFront = 4.92 - f * 2.95;
-        const width = 1.25 + Math.sin(f * Math.PI * 0.82) * 0.44, depth = 0.78 + Math.sin(f * Math.PI * 0.8) * 0.22;
+        const f = r / 9, yBack = 0.585 - f * 0.205, yFront = 0.560 - f * 0.215;
+        const width = 0.105 + Math.sin(f * Math.PI * 0.82) * 0.050, depth = 0.085 + Math.sin(f * Math.PI * 0.8) * 0.020;
         [-1, 1].forEach(side => {
-          const pts = [
-            new THREE.Vector3(side * 0.18, yBack, -0.62), new THREE.Vector3(side * width * 0.78, yBack - 0.10, -0.45),
-            new THREE.Vector3(side * width, (yBack + yFront) * 0.5 - 0.12, 0.08),
-            new THREE.Vector3(side * width * 0.68, yFront - 0.05, depth * 0.78),
-            new THREE.Vector3(side * (r < 7 ? 0.22 : 0.65), yFront, depth * 0.92)
-          ];
-          skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.042, 7, false), boneMat));
+          const pts = [[0.015, yBack, -0.075], [width * 0.78, yBack - 0.010, -0.080], [width, (yBack + yFront) * 0.5 - 0.012, 0.005],
+                       [width * 0.68, yFront - 0.005, depth * 0.85], [r < 7 ? 0.020 : 0.060, yFront, depth * 1.12]];
+          skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curveM(onSide(pts, side)), 18, S(0.004), 7, false), boneMat));
         });
       }
-
       [-1, 1].forEach(side => {
-        const iliacCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(side * 0.25, -0.95, -0.58), new THREE.Vector3(side * 1.25, -0.45, -0.25),
-          new THREE.Vector3(side * 1.42, -0.82, 0.35), new THREE.Vector3(side * 0.85, -1.55, 0.32), new THREE.Vector3(side * 0.18, -1.58, 0.45)
-        ]);
-        skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(iliacCurve, 18, 0.11, 8, false), boneMat));
+        skeletonGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curveM(onSide([[0.025, 0.120, -0.060], [0.120, 0.160, -0.030], [0.135, 0.120, 0.030], [0.085, 0.050, 0.040], [0.020, 0.000, 0.060]], side)), 18, S(0.010), 8, false), boneMat));
       });
-
-      const diaph = new THREE.Mesh(new THREE.SphereGeometry(1.38, 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.38), trackedGlassMat(0x94a3b8, 2.0, 0.26));
+      const diaph = new THREE.Mesh(new THREE.SphereGeometry(S(0.135), 28, 16, 0, Math.PI * 2, 0, Math.PI * 0.38), trackedGlassMat(0x94a3b8, 2.0, 0.26));
       diaph.scale.set(1.12, 0.45, 0.72);
-      diaph.position.set(0, 1.38, -0.04);
+      diaph.position.copy(M(0, 0.405, -0.004));
       skeletonGroup.add(diaph);
 
       const lungMat = trackedGlassMat(0x64748b, 2.5, 0.20);
       [-1, 1].forEach(side => {
-        const lung = new THREE.Mesh(new THREE.SphereGeometry(0.74, 20, 16), lungMat);
-        lung.scale.set(side === 1 ? 0.84 : 0.96, 1.72, 0.92);
-        lung.position.set(side * 0.84, 3.65, -0.04);
+        const lung = new THREE.Mesh(new THREE.SphereGeometry(S(0.07), 20, 16), lungMat);
+        lung.scale.set(side === 1 ? 0.84 : 0.96, 1.7, 1.15);
+        lung.position.copy(M(side * 0.075, 0.505, -0.010));
         fallbackLungsGroup.add(lung);
       });
 
       const kidneyMat = trackedGlassMat(0x38bdf8, 1.8, 0.34);
       [-1, 1].forEach(side => {
-        const k = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), kidneyMat);
-        k.scale.set(0.75, 1.38, 0.62);
-        k.position.set(side * 1.12, side === 1 ? 0.52 : 0.38, -0.28);
+        const k = new THREE.Mesh(new THREE.SphereGeometry(S(0.030), 18, 14), kidneyMat);
+        k.scale.set(0.8, 1.7, 0.65);
+        k.position.copy(M(side * 0.080, side === 1 ? 0.318 : 0.306, -0.030));
         k.rotation.z = side * 0.18;
         skeletonGroup.add(k);
       });
     }
 
     // ---- CARDIAC, OVERLAP, AND VASCULAR TREES (WITH HEMODYNAMIC FLOW TRACKS) ----
+    const fallbackGreatVesselGroup = new THREE.Group(); // hidden once the real HRA cardiac vasculature loads
+    rootGroup.add(fallbackGreatVesselGroup);
+    const realCardiacVascGroup = new THREE.Group();
+    heartPulseGroup.add(realCardiacVascGroup);
+
     function buildCardiacAnatomy() {
-      heartPulseGroup.position.set(0.26, 3.32, 0.34);
+      heartPulseGroup.position.copy(M(...HEART_CENTER_M));
+      fallbackHeartGroup.scale.setScalar(0.8);
       const heartGeom = new THREE.SphereGeometry(0.64, 36, 30);
       const pos = heartGeom.attributes.position, v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {
@@ -1300,105 +1392,121 @@
       addTaperedVessel([[0.04, 0.44, 0.36], [0.36, 0.28, 0.30], [0.58, 0.04, 0.08]], 0.030, 0.012, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
       addTaperedVessel([[-0.10, 0.38, 0.34], [-0.42, 0.16, 0.38], [-0.50, -0.22, 0.20]], 0.032, 0.012, 0xff5a5f, 'coronaries', 'cardiac', fallbackHeartGroup, { emissiveIntensity: 0.42 });
 
-      const peri = new THREE.Mesh(new THREE.SphereGeometry(0.92, 24, 20), createFresnelGlassMat(0xf87171, 2.2, 0.24, false));
-      peri.scale.set(1.04, 1.18, 0.92);
+      const peri = new THREE.Mesh(new THREE.SphereGeometry(0.66, 24, 20), createFresnelGlassMat(0xf87171, 2.6, 0.13, false));
+      peri.scale.set(1.06, 0.98, 0.98);
       heartPulseGroup.add(peri);
       registerMesh(peri, 'pericardium', 'cardiac');
 
-      addTaperedVessel([[0.16, 3.60, 0.62], [0.24, 4.08, 0.54], [0.34, 4.38, 0.22]], 0.145, 0.125, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2, flowCount: 10, flowColor: 0xfda4af, flowSpeed: 0.42 });
-      addTaperedVessel([[0.34, 4.38, 0.22], [0.82, 4.36, 0.08], [1.14, 4.22, -0.02]], 0.105, 0.072, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
-      addTaperedVessel([[0.34, 4.38, 0.22], [-0.36, 4.32, 0.06], [-1.06, 4.18, -0.04]], 0.105, 0.072, 0xe11d48, 'pulmonary_trunk', 'cardiac', rootGroup, { emissiveIntensity: 0.2 });
+      const paOpts = { emissiveIntensity: 0.2 };
+      addVesselM(PULM_TRUNK, 0.0105, 0.0095, 0xe11d48, 'pulmonary_trunk', 'cardiac', fallbackGreatVesselGroup, { ...paOpts, flowCount: 8, flowColor: 0xfda4af, flowSpeed: 0.42 });
+      addVesselM(L_PA, 0.0085, 0.0065, 0xe11d48, 'pulmonary_trunk', 'cardiac', fallbackGreatVesselGroup, paOpts);
+      addVesselM(R_PA, 0.0085, 0.0065, 0xe11d48, 'pulmonary_trunk', 'cardiac', fallbackGreatVesselGroup, paOpts);
 
-      addTaperedVessel(
-        [[0.22, 3.72, 0.30], [0.16, 3.92, 0.34], [0.06, 4.25, 0.34], [-0.06, 4.62, 0.26]],
-        0.18, 0.165, COLORS.cardiac, 'aorta_z0ab', 'cardiac', rootGroup,
-        { emissiveIntensity: 0.26, flowCount: 14, flowColor: 0xff8fa3, flowSpeed: 0.52, radiusFn: u => 0.162 + Math.exp(-Math.pow((u - 0.14) * 7.0, 2)) * 0.055 }
-      );
+      addVesselM(AORTA.z0ab, 0.0145, 0.0135, COLORS.cardiac, 'aorta_z0ab', 'cardiac', rootGroup,
+        { emissiveIntensity: 0.26, flowCount: 10, flowColor: 0xff8fa3, flowSpeed: 0.52, radiusFnM: u => 0.0132 + Math.exp(-Math.pow((u - 0.22) * 6.0, 2)) * 0.0045 });
     }
 
     function buildOverlapAnatomy() {
-      addTaperedVessel([[-0.06, 4.62, 0.26], [-0.11, 4.88, 0.20], [-0.05, 5.10, 0.10]], 0.165, 0.162, COLORS.overlap, 'aorta_z0c', 'overlap', rootGroup, { emissiveIntensity: 0.32, flowCount: 8, flowColor: 0xfde68a, flowSpeed: 0.50 });
-      addTaperedVessel([[-0.05, 5.10, 0.10], [0.14, 5.22, -0.08], [0.38, 5.06, -0.28], [0.46, 4.76, -0.40]], 0.162, 0.148, COLORS.overlap, 'aorta_z1_2', 'overlap', rootGroup, { emissiveIntensity: 0.34, flowCount: 16, flowColor: 0xfde68a, flowSpeed: 0.45 });
-      addTaperedVessel([[0.46, 4.76, -0.40], [0.42, 4.05, -0.46], [0.32, 3.12, -0.45], [0.22, 2.35, -0.40]], 0.148, 0.140, COLORS.overlap, 'aorta_z3_4', 'overlap', rootGroup, { emissiveIntensity: 0.32, flowCount: 20, flowColor: 0xfde68a, flowSpeed: 0.38 });
-      addTaperedVessel([[0.22, 2.35, -0.40], [0.16, 1.75, -0.34], [0.10, 1.18, -0.28], [0.08, 0.82, -0.24], [0.06, 0.42, -0.22]], 0.140, 0.128, COLORS.overlap, 'aorta_z5_8', 'overlap', rootGroup, { emissiveIntensity: 0.32, flowCount: 18, flowColor: 0xfde68a, flowSpeed: 0.36 });
+      const ao = { emissiveIntensity: 0.32 };
+      addVesselM(AORTA.z0c, 0.0135, 0.0130, COLORS.overlap, 'aorta_z0c', 'overlap', rootGroup, { ...ao, flowCount: 8, flowColor: 0xfde68a, flowSpeed: 0.50 });
+      addVesselM(AORTA.z1_2, 0.0130, 0.0122, COLORS.overlap, 'aorta_z1_2', 'overlap', rootGroup, { ...ao, flowCount: 12, flowColor: 0xfde68a, flowSpeed: 0.45 });
+      addVesselM(AORTA.z3_4, 0.0122, 0.0118, COLORS.overlap, 'aorta_z3_4', 'overlap', rootGroup, { ...ao, flowCount: 16, flowColor: 0xfde68a, flowSpeed: 0.38 });
+      addVesselM(AORTA.z5_8, 0.0118, 0.0112, COLORS.overlap, 'aorta_z5_8', 'overlap', rootGroup, { ...ao, flowCount: 18, flowColor: 0xfde68a, flowSpeed: 0.36 });
 
-      addTaperedVessel([[-0.07, 5.07, 0.10], [-0.28, 5.42, 0.06], [-0.44, 5.68, 0.02]], 0.092, 0.078, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
-      addTaperedVessel([[0.12, 5.21, -0.06], [0.22, 5.56, -0.04], [0.28, 5.82, -0.02]], 0.074, 0.064, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
-      addTaperedVessel([[0.34, 5.10, -0.24], [0.58, 5.46, -0.18], [0.95, 5.50, -0.10]], 0.078, 0.068, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, { emissiveIntensity: 0.32 });
+      addVesselM(INNOMINATE, 0.0058, 0.0050, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, ao);
+      addVesselM(L_CCA_PROX, 0.0042, 0.0040, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, ao);
+      addVesselM(L_LSA_PROX, 0.0048, 0.0044, COLORS.overlap, 'supra_aortic', 'overlap', rootGroup, ao);
 
+      // Axillary-artery cannulation collars (cardiac arterial inflow / vascular conduit site)
       [-1, 1].forEach(side => {
-        const axRing = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.028, 12, 28), makeTissueMat(COLORS.overlap, { emissiveIntensity: 0.55 }));
-        axRing.position.set(side * 1.92, 5.02, -0.02);
-        axRing.rotation.y = Math.PI / 2;
+        const axRing = new THREE.Mesh(new THREE.TorusGeometry(S(0.0068), S(0.0016), 12, 28), makeTissueMat(COLORS.overlap, { emissiveIntensity: 0.55 }));
+        axRing.position.copy(M(side * 0.110, 0.586, -0.013));
+        axRing.lookAt(M(side * 0.130, 0.568, -0.016));
         rootGroup.add(axRing);
         registerMesh(axRing, 'supra_aortic', 'overlap');
       });
 
-      addTaperedVessel([[-0.36, 1.55, -0.16], [-0.32, 2.25, -0.04], [-0.18, 2.95, 0.24]], 0.142, 0.148, COLORS.overlap, 'cavo_atrial_ivc', 'overlap', rootGroup, { emissiveIntensity: 0.34, flowCount: 10, flowColor: 0xfde68a, flowSpeed: 0.30 });
+      addVesselM(IVC_CAVOATRIAL, 0.0118, 0.0122, COLORS.overlap, 'cavo_atrial_ivc', 'overlap', rootGroup, { ...ao, flowCount: 8, flowColor: 0xfde68a, flowSpeed: 0.30 });
 
       [-1, 1].forEach(side => {
-        addTaperedVessel([[side * 0.72, -1.78, 0.04], [side * 0.84, -2.28, 0.12], [side * 0.88, -2.68, 0.10]], 0.088, 0.076, COLORS.overlap, 'femoral_access', 'overlap', rootGroup, { emissiveIntensity: 0.42 });
-        const accessCollar = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.028, 12, 28), makeTissueMat(COLORS.overlap, { emissiveIntensity: 0.62 }));
-        accessCollar.position.set(side * 0.84, -2.24, 0.12);
-        accessCollar.rotation.x = Math.PI / 2;
+        addVesselM(onSide(L_CFA, side), 0.0052, 0.0050, COLORS.overlap, 'femoral_access', 'overlap', rootGroup, { emissiveIntensity: 0.42 });
+        const accessCollar = new THREE.Mesh(new THREE.TorusGeometry(S(0.0078), S(0.0017), 12, 28), makeTissueMat(COLORS.overlap, { emissiveIntensity: 0.62 }));
+        accessCollar.position.copy(M(side * 0.081, 0.025, 0.061));
+        accessCollar.lookAt(M(side * 0.085, -0.005, 0.062));
         rootGroup.add(accessCollar);
         registerMesh(accessCollar, 'femoral_access', 'overlap');
       });
     }
 
     function buildVascularArterialAnatomy() {
+      const V = COLORS.vascular;
+      // Extracranial carotid & vertebral arteries
       [-1, 1].forEach(side => {
-        const startPt = side === -1 ? [-0.44, 5.68, 0.02] : [0.28, 5.82, -0.02];
-        addTaperedVessel(
-          [startPt, [side * 0.36, 6.32, 0.05], [side * 0.34, 6.84, 0.04], [side * 0.28, 7.45, 0.02]],
-          0.062, 0.044, COLORS.vascular, 'carotid_arteries', 'vascular', rootGroup,
-          { flowCount: 10, flowColor: 0x7dd3fc, flowSpeed: 0.34, radiusFn: u => (0.062 - 0.018 * u) + Math.exp(-Math.pow((u - 0.56) * 8.0, 2)) * 0.018 }
-        );
-        addTaperedVessel([[side * 0.34, 6.72, 0.04], [side * 0.44, 7.12, 0.16], [side * 0.42, 7.48, 0.22]], 0.042, 0.020, COLORS.vascular, 'carotid_arteries', 'vascular');
-        addTaperedVessel([[side * 0.65, 5.55, -0.14], [side * 0.24, 6.35, -0.22], [side * 0.16, 7.22, -0.20]], 0.032, 0.022, COLORS.vascular, 'carotid_arteries', 'vascular');
+        const cca = side === 1 ? L_CCA : R_CCA;
+        addVesselM(cca, 0.0042, 0.0040, V, 'carotid_arteries', 'vascular', rootGroup,
+          { flowCount: 8, flowColor: 0x7dd3fc, flowSpeed: 0.34, radiusFnM: u => 0.0041 + Math.exp(-Math.pow((u - 0.95) * 8.0, 2)) * 0.0010 });
+        addVesselM(onSide(L_ICA, side), 0.0036, 0.0028, V, 'carotid_arteries', 'vascular', rootGroup,
+          { flowCount: 6, flowColor: 0x7dd3fc, flowSpeed: 0.34, radiusFnM: u => 0.0029 + Math.exp(-Math.pow(u * 6.0, 2)) * 0.0011 });
+        addVesselM(onSide(L_ECA, side), 0.0030, 0.0020, V, 'carotid_arteries', 'vascular');
+        addVesselM(onSide(L_VERT, side), 0.0022, 0.0018, V, 'carotid_arteries', 'vascular');
       });
 
-      const rightStart = [-0.44, 5.68, 0.02], leftStart = [0.95, 5.50, -0.10];
+      // Subclavian -> axillary -> brachial -> radial / ulnar
       [-1, 1].forEach(side => {
-        const st = side === -1 ? rightStart : leftStart;
-        addTaperedVessel([st, [side * 1.38, 5.38, -0.06], [side * 1.92, 5.02, -0.02], [side * 2.38, 3.82, -0.02], [side * 2.62, 2.35, 0.04]], 0.068, 0.046, COLORS.vascular, 'upper_limb', 'vascular', rootGroup, { flowCount: 12, flowColor: 0x7dd3fc, flowSpeed: 0.28 });
-        addTaperedVessel([[side * 2.62, 2.35, 0.04], [side * 2.94, 1.05, 0.12], [side * 3.10, -0.28, 0.14], [side * 3.12, -0.68, 0.14]], 0.038, 0.016, COLORS.vascular, 'upper_limb', 'vascular');
-        addTaperedVessel([[side * 2.62, 2.35, 0.04], [side * 2.74, 1.02, 0.00], [side * 2.96, -0.28, 0.06], [side * 3.06, -0.68, 0.10]], 0.036, 0.016, COLORS.vascular, 'upper_limb', 'vascular');
+        const prox = side === 1 ? L_SUBCLAV_AXILLARY : [[-0.025, 0.605, 0.024], [-0.040, 0.613, 0.010], ...mirrorX(L_SUBCLAV_AXILLARY.slice(2))];
+        addVesselM(prox, 0.0046, 0.0040, V, 'upper_limb', 'vascular', rootGroup, { flowCount: 8, flowColor: 0x7dd3fc, flowSpeed: 0.28 });
+        addVesselM(onSide(L_BRACHIAL, side), 0.0040, 0.0032, V, 'upper_limb', 'vascular', rootGroup, { flowCount: 8, flowColor: 0x7dd3fc, flowSpeed: 0.26 });
+        addVesselM(onSide(L_RADIAL, side), 0.0024, 0.0017, V, 'upper_limb', 'vascular');
+        addVesselM(onSide(L_ULNAR, side), 0.0024, 0.0017, V, 'upper_limb', 'vascular');
       });
-      const avfMarker = new THREE.Mesh(new THREE.SphereGeometry(0.10, 16, 14), makeTissueMat(0x38bdf8, { emissive: 0x0ea5e9, emissiveIntensity: 0.65 }));
-      avfMarker.position.set(2.96, 0.92, 0.14);
+      // Brachiocephalic AV fistula marker (left antecubital fossa)
+      const avfMarker = new THREE.Mesh(new THREE.SphereGeometry(S(0.0065), 16, 14), makeTissueMat(0x38bdf8, { emissive: 0x0ea5e9, emissiveIntensity: 0.65 }));
+      avfMarker.position.copy(M(0.274, 0.284, 0.004));
       rootGroup.add(avfMarker);
       registerMesh(avfMarker, 'upper_limb', 'vascular');
 
-      addTaperedVessel([[0.10, 1.18, -0.28], [0.02, 1.16, 0.16], [-0.46, 1.24, 0.22]], 0.056, 0.026, COLORS.vascular, 'visceral_renal', 'vascular');
-      addTaperedVessel([[0.02, 1.16, 0.16], [0.52, 1.22, 0.18], [0.76, 1.28, 0.04]], 0.046, 0.022, COLORS.vascular, 'visceral_renal', 'vascular');
-      addTaperedVessel([[0.08, 0.82, -0.24], [0.06, 0.56, 0.20], [0.02, 0.05, 0.28], [-0.14, -0.32, 0.22]], 0.056, 0.022, COLORS.vascular, 'visceral_renal', 'vascular');
-      [-1, 1].forEach(side => {
-        addTaperedVessel([[0.06, 0.48, -0.22], [side * 0.58, side === 1 ? 0.50 : 0.42, -0.26], [side * 1.02, side === 1 ? 0.52 : 0.38, -0.28]], 0.056, 0.036, COLORS.vascular, 'visceral_renal', 'vascular');
-      });
+      // Visceral & renal branches
+      addVesselM(CELIAC, 0.0040, 0.0036, V, 'visceral_renal', 'vascular');
+      addVesselM(HEPATIC, 0.0030, 0.0022, V, 'visceral_renal', 'vascular');
+      addVesselM(SPLENIC, 0.0032, 0.0024, V, 'visceral_renal', 'vascular');
+      addVesselM(SMA, 0.0045, 0.0028, V, 'visceral_renal', 'vascular');
+      addVesselM(R_RENAL, 0.0034, 0.0026, V, 'visceral_renal', 'vascular');
+      addVesselM(L_RENAL, 0.0034, 0.0026, V, 'visceral_renal', 'vascular');
+      addVesselM(IMA, 0.0024, 0.0018, V, 'visceral_renal', 'vascular');
 
-      addTaperedVessel([[0.06, 0.42, -0.22], [0.04, -0.35, -0.16], [0.02, -1.08, -0.10]], 0.128, 0.114, COLORS.vascular, 'aorta_z9', 'vascular', rootGroup, { emissiveIntensity: 0.22, flowCount: 14, flowColor: 0x7dd3fc, flowSpeed: 0.34 });
+      addVesselM(AORTA.z9, 0.0108, 0.0100, V, 'aorta_z9', 'vascular', rootGroup, { emissiveIntensity: 0.22, flowCount: 12, flowColor: 0x7dd3fc, flowSpeed: 0.34 });
 
+      // Iliofemoral & run-off
       [-1, 1].forEach(side => {
-        addTaperedVessel([[0.02, -1.08, -0.10], [side * 0.42, -1.42, -0.04], [side * 0.72, -1.78, 0.04]], 0.088, 0.074, COLORS.vascular, 'iliac_z10_11', 'vascular', rootGroup, { flowCount: 8, flowColor: 0x7dd3fc, flowSpeed: 0.30 });
-        addTaperedVessel([[side * 0.42, -1.42, -0.04], [side * 0.38, -1.94, -0.18]], 0.048, 0.028, COLORS.vascular, 'iliac_z10_11', 'vascular');
-        addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 0.84, -3.72, 0.04], [side * 0.78, -4.82, -0.12], [side * 0.80, -5.45, -0.10]], 0.068, 0.046, COLORS.vascular, 'lower_limb', 'vascular', rootGroup, { flowCount: 16, flowColor: 0x7dd3fc, flowSpeed: 0.26 });
-        addTaperedVessel([[side * 0.88, -2.68, 0.10], [side * 1.06, -3.45, -0.04], [side * 1.02, -4.05, -0.12]], 0.044, 0.020, COLORS.vascular, 'lower_limb', 'vascular');
-        addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.90, -6.72, 0.08], [side * 0.86, -8.18, 0.22], [side * 0.84, -8.50, 0.52]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular', rootGroup, { flowCount: 10, flowColor: 0x7dd3fc, flowSpeed: 0.22 });
-        addTaperedVessel([[side * 0.80, -5.45, -0.10], [side * 0.72, -6.75, -0.14], [side * 0.74, -8.20, -0.08], [side * 0.78, -8.52, 0.18]], 0.038, 0.016, COLORS.vascular, 'lower_limb', 'vascular');
+        addVesselM(ilSide(L_CIA, side), 0.0072, 0.0064, V, 'iliac_z10_11', 'vascular', rootGroup, { flowCount: 6, flowColor: 0x7dd3fc, flowSpeed: 0.30 });
+        addVesselM(onSide(L_EIA, side), 0.0058, 0.0054, V, 'iliac_z10_11', 'vascular', rootGroup, { flowCount: 5, flowColor: 0x7dd3fc, flowSpeed: 0.30 });
+        addVesselM(onSide(L_IIA, side), 0.0042, 0.0030, V, 'iliac_z10_11', 'vascular');
+        addVesselM(onSide(L_SFA, side), 0.0046, 0.0040, V, 'lower_limb', 'vascular', rootGroup, { flowCount: 12, flowColor: 0x7dd3fc, flowSpeed: 0.26 });
+        addVesselM(onSide(L_PFA, side), 0.0040, 0.0026, V, 'lower_limb', 'vascular');
+        addVesselM(onSide(L_POP, side), 0.0040, 0.0036, V, 'lower_limb', 'vascular', rootGroup, { flowCount: 4, flowColor: 0x7dd3fc, flowSpeed: 0.24 });
+        addVesselM(onSide(L_ATA, side), 0.0026, 0.0018, V, 'lower_limb', 'vascular', rootGroup, { flowCount: 8, flowColor: 0x7dd3fc, flowSpeed: 0.22 });
+        addVesselM(onSide(L_PTA, side), 0.0026, 0.0018, V, 'lower_limb', 'vascular');
       });
     }
 
     function buildVenousAnatomy() {
       const vOpts = { emissiveIntensity: 0.16, opacity: 0.82 };
-      addTaperedVessel([[-0.22, 3.65, 0.30], [-0.36, 4.45, 0.24], [-0.42, 5.05, 0.18]], 0.125, 0.108, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
-      addTaperedVessel([[-0.42, 5.05, 0.18], [-0.56, 5.75, 0.12], [-0.48, 7.25, 0.06]], 0.072, 0.046, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
-      addTaperedVessel([[-0.42, 5.05, 0.18], [0.16, 5.32, 0.16], [0.50, 5.82, 0.12], [0.46, 7.25, 0.06]], 0.072, 0.046, COLORS.venous, 'venous_system', 'venous', venousGroup, vOpts);
-      // Venous return flows UPWARD (-0.95 -> 1.55)
-      addTaperedVessel([[-0.26, -0.95, -0.14], [-0.32, 0.42, -0.16], [-0.36, 1.55, -0.16]], 0.126, 0.140, COLORS.venous, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 14, flowColor: 0xa5b4fc, flowSpeed: 0.22 });
+      const VN = COLORS.venous;
+      addVesselM(SVC, 0.0098, 0.0090, VN, 'venous_system', 'venous', venousGroup, vOpts);
+      addVesselM(L_BCV, 0.0074, 0.0068, VN, 'venous_system', 'venous', venousGroup, vOpts);
+      addVesselM(R_BCV, 0.0078, 0.0070, VN, 'venous_system', 'venous', venousGroup, vOpts);
       [-1, 1].forEach(side => {
-        addTaperedVessel([[side * 0.68, -7.95, -0.12], [side * 0.70, -4.75, -0.16], [side * 0.72, -2.35, 0.04], [side * 0.50, -1.55, -0.10], [-0.26, -0.95, -0.14]], 0.032, 0.074, COLORS.venous, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 14, flowColor: 0xa5b4fc, flowSpeed: 0.16 });
-        addTaperedVessel([[side * 0.62, -8.05, 0.12], [side * 0.56, -5.45, 0.14], [side * 0.52, -3.75, 0.18], [side * 0.72, -2.35, 0.04]], 0.018, 0.038, 0x818cf8, 'venous_system', 'venous', venousGroup, vOpts);
+        const ijv = side === 1 ? L_IJV : [[-0.043, 0.600, 0.025], ...mirrorX(L_IJV.slice(1))];
+        addVesselM(ijv, 0.0066, 0.0048, VN, 'venous_system', 'venous', venousGroup, vOpts);
+        const axv = side === 1 ? L_AXV : [[-0.043, 0.600, 0.025], ...mirrorX(L_AXV.slice(1))];
+        addVesselM(axv, 0.0050, 0.0030, VN, 'venous_system', 'venous', venousGroup, vOpts);
+      });
+      // Venous return flows UPWARD (legs -> iliacs -> IVC)
+      addVesselM(IVC_INFRA, 0.0112, 0.0118, VN, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 12, flowColor: 0xa5b4fc, flowSpeed: 0.22 });
+      [-1, 1].forEach(side => {
+        addVesselM(onSide(L_LEG_DEEP_VEIN, side), 0.0030, 0.0062, VN, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 14, flowColor: 0xa5b4fc, flowSpeed: 0.16 });
+        addVesselM(side === 1 ? L_ILIAC_VEIN : R_ILIAC_VEIN, 0.0062, 0.0072, VN, 'venous_system', 'venous', venousGroup, { ...vOpts, flowCount: 6, flowColor: 0xa5b4fc, flowSpeed: 0.20 });
+        addVesselM(onSide(L_GSV, side), 0.0018, 0.0032, 0x818cf8, 'venous_system', 'venous', venousGroup, vOpts);
       });
     }
 
@@ -1434,100 +1542,59 @@
       flowGroup.add(flowPoints);
     }
 
-    // ---- 6-MODE 3D SURGICAL REPAIR & PATHOLOGY OVERLAYS ----
+    // ---- 6-MODE 3D SURGICAL REPAIR & PATHOLOGY OVERLAYS (authored on the same VH_M centrelines) ----
     const pathologyGroups = {};
     function buildSurgicalOverlays() {
+      const tube = (pts, rM, mat, segs = 24, rad = 12) => new THREE.Mesh(new THREE.TubeGeometry(curveM(pts), segs, S(rM), rad, false), mat);
+      const taperedSac = (pts, fnM, mat) => new THREE.Mesh(buildTaperedTubeGeometry(curveM(pts), 40, 20, u => S(fnM(u))), mat);
+
       // 1. Type A Dissection + Bentall Composite Dacron Graft (Cardiac)
       const gTypeA = new THREE.Group();
-      const typeACurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.22, 3.74, 0.30), new THREE.Vector3(0.14, 4.02, 0.35),
-        new THREE.Vector3(0.02, 4.42, 0.32), new THREE.Vector3(-0.08, 4.82, 0.22)
-      ]);
-      // Ribbed Dacron graft look
-      gTypeA.add(new THREE.Mesh(
-        new THREE.TubeGeometry(typeACurve, 28, 0.235, 16, false),
-        new THREE.MeshStandardMaterial({ color: 0xffe4e6, emissive: 0xff1e42, emissiveIntensity: 0.55, roughness: 0.35, wireframe: true, transparent: true, opacity: 0.88 })
-      ));
-      const valveRing = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.04, 10, 24), new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.8, roughness: 0.2, emissive: 0xef4444, emissiveIntensity: 0.4 }));
-      valveRing.position.set(0.21, 3.78, 0.31);
-      valveRing.rotation.x = Math.PI / 2.2;
+      gTypeA.add(tube([...AORTA.z0ab, ...AORTA.z0c.slice(1)], 0.0190, new THREE.MeshStandardMaterial({ color: 0xffe4e6, emissive: 0xff1e42, emissiveIntensity: 0.55, roughness: 0.35, wireframe: true, transparent: true, opacity: 0.88 }), 28, 16));
+      const valveRing = new THREE.Mesh(new THREE.TorusGeometry(S(0.016), S(0.0028), 10, 24), new THREE.MeshStandardMaterial({ color: 0xf8fafc, metalness: 0.8, roughness: 0.2, emissive: 0xef4444, emissiveIntensity: 0.4 }));
+      valveRing.position.copy(M(...AORTA.z0ab[0]));
+      valveRing.lookAt(M(...AORTA.z0ab[1]));
       gTypeA.add(valveRing);
       gTypeA.visible = false;
       pathologyGroup.add(gTypeA);
       pathologyGroups.type_a = gTypeA;
 
-      // 2. Frozen Elephant Trunk (Cardiac Arch Graft) + Downstream TEVAR Stent-Graft (Vascular)
+      // 2. Type B Dissection: Frozen Elephant Trunk (Cardiac) + TEVAR extension (Vascular)
       const gTypeB = new THREE.Group();
-      const fetCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-0.05, 5.08, 0.10), new THREE.Vector3(0.14, 5.22, -0.08),
-        new THREE.Vector3(0.38, 5.06, -0.28), new THREE.Vector3(0.46, 4.76, -0.40)
-      ]);
-      gTypeB.add(new THREE.Mesh(
-        new THREE.TubeGeometry(fetCurve, 22, 0.215, 14, false),
-        new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xef4444, emissiveIntensity: 0.45, transparent: true, opacity: 0.72 })
-      ));
-      const tevarCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.46, 4.76, -0.40), new THREE.Vector3(0.42, 4.00, -0.46),
-        new THREE.Vector3(0.32, 3.12, -0.45), new THREE.Vector3(0.23, 2.38, -0.40)
-      ]);
-      gTypeB.add(new THREE.Mesh(
-        new THREE.TubeGeometry(tevarCurve, 24, 0.21, 12, false),
-        new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.75, wireframe: true, transparent: true, opacity: 0.92 })
-      ));
+      gTypeB.add(tube(AORTA.z1_2, 0.0158, new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xef4444, emissiveIntensity: 0.45, transparent: true, opacity: 0.72 }), 22, 14));
+      gTypeB.add(tube([...AORTA.z3_4, [0.013, 0.420, -0.027]], 0.0150, new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 0.75, wireframe: true, transparent: true, opacity: 0.92 }), 24, 12));
       gTypeB.visible = false;
       pathologyGroup.add(gTypeB);
       pathologyGroups.type_b = gTypeB;
 
-      // 3. Crawford Extent II TAAA + Fenestrated/Branched F-BEVAR (Zones 5–8)
+      // 3. Crawford Extent II TAAA + fenestrated/branched EVAR
       const gBevar = new THREE.Group();
-      const taaaCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.22, 2.35, -0.40), new THREE.Vector3(0.15, 1.65, -0.33),
-        new THREE.Vector3(0.10, 1.05, -0.26), new THREE.Vector3(0.06, 0.42, -0.22)
-      ]);
-      const taaaSac = buildTaperedTubeGeometry(taaaCurve, 24, 18, u => 0.14 + Math.sin(u * Math.PI) * 0.22);
-      gBevar.add(new THREE.Mesh(taaaSac, new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.35, transparent: true, opacity: 0.38 })));
-      gBevar.add(new THREE.Mesh(new THREE.TubeGeometry(taaaCurve, 24, 0.17, 12, false), new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.75, wireframe: true })));
-      // Renal bridging stents
-      [-1, 1].forEach(side => {
-        const rc = new THREE.CatmullRomCurve3([new THREE.Vector3(0.06, 0.48, -0.22), new THREE.Vector3(side * 0.72, side === 1 ? 0.50 : 0.42, -0.26)]);
-        gBevar.add(new THREE.Mesh(new THREE.TubeGeometry(rc, 12, 0.082, 8, false), new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.7, wireframe: true })));
-      });
+      gBevar.add(taperedSac(AORTA.z5_8, u => 0.012 + Math.sin(Math.PI * u) * 0.014, new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xd97706, emissiveIntensity: 0.35, transparent: true, opacity: 0.38 })));
+      gBevar.add(tube(AORTA.z5_8, 0.0115, new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 0.75, wireframe: true })));
+      const bridgeMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.7, wireframe: true });
+      [R_RENAL, L_RENAL, CELIAC, SMA.slice(0, 4)].forEach(br => gBevar.add(tube(br.slice(0, 4), 0.0042, bridgeMat, 12, 8)));
       gBevar.visible = false;
       pathologyGroup.add(gBevar);
       pathologyGroups.taaa_bevar = gBevar;
 
-      // 4. Infrarenal AAA + Bifurcated EVAR Endograft (Zone 9 -> Zones 10–11)
+      // 4. Infrarenal AAA + bifurcated EVAR
       const gAAA = new THREE.Group();
-      const aaaCurve = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(0.06, 0.38, -0.22), new THREE.Vector3(0.05, -0.05, -0.19),
-        new THREE.Vector3(0.04, -0.42, -0.16), new THREE.Vector3(0.02, -1.04, -0.11)
-      ]);
-      const aaaSac = buildTaperedTubeGeometry(aaaCurve, 26, 18, u => 0.13 + Math.sin(u * Math.PI) * 0.25);
-      gAAA.add(new THREE.Mesh(aaaSac, new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35, transparent: true, opacity: 0.36 })));
+      gAAA.add(taperedSac(AORTA.z9, u => 0.0105 + Math.sin(Math.PI * Math.min(1, u * 1.15)) * 0.020, new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.35, transparent: true, opacity: 0.36 })));
       const evarMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, emissive: 0x38bdf8, emissiveIntensity: 0.75, wireframe: true });
-      gAAA.add(new THREE.Mesh(new THREE.TubeGeometry(aaaCurve, 20, 0.15, 12, false), evarMat));
-      [-1, 1].forEach(side => {
-        const limbC = new THREE.CatmullRomCurve3([new THREE.Vector3(0.02, -1.04, -0.11), new THREE.Vector3(side * 0.42, -1.42, -0.04), new THREE.Vector3(side * 0.68, -1.72, 0.03)]);
-        gAAA.add(new THREE.Mesh(new THREE.TubeGeometry(limbC, 14, 0.11, 10, false), evarMat));
-      });
+      gAAA.add(tube(AORTA.z9, 0.0105, evarMat, 20, 12));
+      [-1, 1].forEach(side => gAAA.add(tube(ilSide(L_CIA, side), 0.0070, evarMat, 14, 10)));
       gAAA.visible = false;
       pathologyGroup.add(gAAA);
       pathologyGroups.aaa = gAAA;
 
-      // 5. Peripheral VA-ECMO Cannulation + Distal Perfusion Cannula (DPC) in Right CFA/SFA
+      // 5. Peripheral VA-ECMO: right femoral arterial + venous drainage cannula (tip at cavo-atrial junction) + distal perfusion cannula
       const gEcmo = new THREE.Group();
-      const artCan = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-1.35, -2.75, 0.65), new THREE.Vector3(-0.86, -2.26, 0.16), new THREE.Vector3(-0.62, -1.55, 0.02)
-      ]);
-      const venCan = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-1.15, -2.85, 0.58), new THREE.Vector3(-0.72, -2.28, 0.06), new THREE.Vector3(-0.34, -0.85, -0.12)
-      ]);
-      const dpcCan = new THREE.CatmullRomCurve3([
-        new THREE.Vector3(-1.32, -2.72, 0.62), new THREE.Vector3(-0.94, -2.65, 0.25), new THREE.Vector3(-0.86, -3.25, 0.08)
-      ]);
-      gEcmo.add(new THREE.Mesh(new THREE.TubeGeometry(artCan, 20, 0.068, 12, false), new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 0.65 })));
-      gEcmo.add(new THREE.Mesh(new THREE.TubeGeometry(venCan, 20, 0.075, 12, false), new THREE.MeshStandardMaterial({ color: 0x818cf8, emissive: 0x6366f1, emissiveIntensity: 0.65 })));
-      gEcmo.add(new THREE.Mesh(new THREE.TubeGeometry(dpcCan, 18, 0.042, 10, false), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.85 })));
+      const artCan = [[-0.120, -0.110, 0.170], [-0.092, -0.030, 0.095], [-0.082, 0.020, 0.062], [-0.072, 0.065, 0.048]];
+      const venCan = [[-0.100, -0.120, 0.165], [-0.075, -0.035, 0.078], [-0.068, 0.005, 0.058], [-0.055, 0.060, 0.042], [-0.039, 0.108, 0.021], [-0.012, 0.170, 0.019], [-0.010, 0.250, 0.018], [-0.022, 0.318, 0.004], [-0.027, 0.383, -0.012], [-0.022, 0.440, 0.004]];
+      const dpcCan = [[-0.120, -0.110, 0.170], [-0.112, -0.110, 0.120], [-0.097, -0.080, 0.056]];
+      gEcmo.add(tube(artCan, 0.0042, new THREE.MeshStandardMaterial({ color: 0xf87171, emissive: 0xef4444, emissiveIntensity: 0.65 }), 20, 12));
+      gEcmo.add(tube(venCan, 0.0048, new THREE.MeshStandardMaterial({ color: 0x818cf8, emissive: 0x6366f1, emissiveIntensity: 0.65 }), 48, 12));
+      gEcmo.add(tube(dpcCan, 0.0026, new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.85 }), 18, 10));
       gEcmo.visible = false;
       pathologyGroup.add(gEcmo);
       pathologyGroups.ecmo_access = gEcmo;
@@ -1543,16 +1610,28 @@
     buildSurgicalOverlays();
 
     // ---- LOAD REAL NIH HuBMAP VISIBLE HUMAN CT-DERIVED .GLB MESHES ----
+    // All four share the VH_M reference frame and are placed with the SAME transform
+    // (uniform VH_SCALE, no per-model re-centring) so they stay registered with each
+    // other and with every procedural vessel above.
     let loadedRealCount = 0;
+    const REAL_TOTAL = 4;
     function updateCtBadge() {
-      if (loadedRealCount >= 2) {
+      if (loadedRealCount >= REAL_TOTAL) {
         ctBadge.textContent = 'NIH Visible Human CT 3D';
         ctBadge.className = 'text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
-      } else if (loadedRealCount === 1) {
-        ctBadge.textContent = 'Loading CT Organs (1/3)…';
+      } else {
+        ctBadge.textContent = `Loading CT Organs (${loadedRealCount}/${REAL_TOTAL})…`;
       }
     }
 
+    // Place a VH_M-frame GLB. Children of heartPulseGroup are offset so the beat pivots on the heart centre.
+    function placeVH(obj, inHeartGroup = false) {
+      obj.scale.setScalar(VH_SCALE);
+      if (inHeartGroup) obj.position.copy(M(...HEART_CENTER_M)).multiplyScalar(-1);
+      else obj.position.set(0, 0, 0);
+    }
+
+    // Kept for user-supplied (unregistered) GLBs only.
     function normalizeAndPlaceGLB(gltfScene, targetHeight, targetCenterVec) {
       const box = new THREE.Box3().setFromObject(gltfScene);
       const size = new THREE.Vector3(), center = new THREE.Vector3();
@@ -1566,6 +1645,40 @@
       );
     }
 
+    const prettyVH = nm => {
+      const s = nm.replace(/^VH_M_/, '').replace(/_/g, ' ').trim();
+      return s.charAt(0).toUpperCase() + s.slice(1);
+    };
+    const VH_LABELS = {
+      left_coronary_artery: 'Left main coronary artery (LMCA)',
+      left_anterior_descending_artery: 'Left anterior descending artery (LAD)',
+      diagonal_branch_of_anterior_descending_branch_of_left_coronary_artery: 'Diagonal branch of the LAD (D1)',
+      diagonal_branch_of_left_anterior_descending_artery: 'Diagonal branch of the LAD (HRA label)',
+      left_marginal_branch: 'Obtuse (left) marginal branch (OM)',
+      right_coronary_artery: 'Right coronary artery (RCA)',
+      right_marginal_artery: 'Acute (right) marginal artery (AM)',
+      right_posterior_descending_artery: 'Posterior descending artery (PDA)',
+      great_cardiac_vein: 'Great cardiac vein',
+      middle_cardiac_vein: 'Middle cardiac vein',
+      small_cardiac_vein: 'Small cardiac vein',
+      anterior_cardiac_vein: 'Anterior cardiac vein',
+      coronary_sinus: 'Coronary sinus (retrograde cardioplegia target)',
+      posterior_vein_of_left_ventricle: 'Posterior vein of the left ventricle',
+      oblique_vein_of_left_atrium: 'Oblique vein of the left atrium (Marshall)',
+      pulmonary_trunk: 'Main pulmonary artery (trunk)',
+      pulmonary_artery_L: 'Left pulmonary artery',
+      pulmonary_artery_R: 'Right pulmonary artery',
+      pulmonary_vein_R_sup: 'Right superior pulmonary vein',
+      pulmonary_vein_R_inf: 'Right inferior pulmonary vein',
+      pulmonary_vein_L_sup: 'Left superior pulmonary vein',
+      pulmonary_vein_L_inf: 'Left inferior pulmonary vein',
+      left_cardiac_atrium: 'Left atrium', right_cardiac_atrium: 'Right atrium',
+      heart_left_ventricle: 'Left ventricle', heart_right_ventricle: 'Right ventricle',
+      interventricular_septum: 'Interventricular septum',
+      mitral_valve: 'Mitral valve', tricuspid_valve: 'Tricuspid valve', aortic_valve: 'Aortic valve', pulmonary_valve: 'Pulmonary valve'
+    };
+    const vhLabel = nm => VH_LABELS[nm.replace(/^VH_M_/, '')] || prettyVH(nm);
+
     function loadRealVisibleHumanGLBs() {
       if (typeof THREE.GLTFLoader !== 'function') {
         ctBadge.textContent = 'Procedural 3D Mode';
@@ -1573,6 +1686,7 @@
       }
       const loader = new THREE.GLTFLoader();
       loader.setCrossOrigin('anonymous');
+      updateCtBadge();
 
       loader.load(REAL_CT_GLBS.body, (gltf) => {
         const obj = gltf.scene;
@@ -1580,31 +1694,62 @@
         obj.traverse(child => {
           if (child.isMesh) { child.material = bodyGlass; child.renderOrder = 2; }
         });
-        normalizeAndPlaceGLB(obj, 17.5, new THREE.Vector3(0, 0.0, -0.05));
+        placeVH(obj);
         realBodyGroup.add(obj);
         fallbackBodyGroup.visible = false;
         loadedRealCount++;
         updateCtBadge();
       }, undefined, () => { if (loadedRealCount === 0) ctBadge.textContent = 'Offline Procedural 3D'; });
 
+      const CHAMBER_COLORS = {
+        heart_left_ventricle: 0x5c0a14, heart_right_ventricle: 0x6e0d17, interventricular_septum: 0x4c0519,
+        left_cardiac_atrium: 0x7a1622, right_cardiac_atrium: 0x74141f
+      };
       loader.load(REAL_CT_GLBS.heart, (gltf) => {
         const obj = gltf.scene;
         obj.traverse(child => {
           if (child.isMesh) {
-            const nm = (child.name || '').toLowerCase();
-            let sid = 'heart_chambers', col = 0xc81e1e;
-            if (nm.includes('valve')) { sid = 'heart_valves'; col = 0xfca5a5; }
-            else if (nm.includes('coronary') || nm.includes('cardiac_vein')) { sid = 'coronaries'; col = 0xff5a5f; }
-            else if (nm.includes('pulmonary')) { sid = 'pulmonary_trunk'; col = 0xe11d48; }
-            else if (nm.includes('aorta') || nm.includes('aortic')) { sid = 'aorta_z0ab'; col = 0xef4444; }
-            else if (nm.includes('vena_cava') || nm.includes('cava')) { sid = 'venous_system'; col = 0x4f46e5; }
-            child.material = makeTissueMat(col, { emissiveIntensity: 0.20, roughness: 0.26, bumpScale: 0.014 });
-            registerMesh(child, sid, sid === 'venous_system' ? 'venous' : 'cardiac');
+            const key = (child.name || '').replace(/^VH_M_/, '');
+            let sid = 'heart_chambers', col = CHAMBER_COLORS[key] || 0xc81e1e;
+            if (key.includes('valve')) { sid = 'heart_valves'; col = 0xfca5a5; }
+            else if (key.includes('papillary')) { col = 0xf43f5e; }
+            child.material = makeTissueMat(col, { emissiveIntensity: 0.06, roughness: 0.42, bumpScale: 0.014 });
+            registerMesh(child, sid, 'cardiac');
+            child.userData.label = vhLabel(child.name || '');
           }
         });
-        normalizeAndPlaceGLB(obj, 1.82, new THREE.Vector3(0.0, 0.05, 0.02));
+        placeVH(obj, true);
         realHeartGroup.add(obj);
         fallbackHeartGroup.visible = false;
+        loadedRealCount++;
+        updateCtBadge();
+        applyVisualMaterials();
+      }, undefined, () => {});
+
+      // Real coronary arteries, cardiac veins and pulmonary vessels (VH_M_Blood_Vasculature_Heart).
+      // The aorta / cavae / arch branches in this file are hidden: the zone-segmented procedural
+      // vessels above are drawn on exactly the same centrelines.
+      loader.load(REAL_CT_GLBS.cardiacVasculature, (gltf) => {
+        const obj = gltf.scene;
+        const hide = [];
+        obj.traverse(child => {
+          if (!child.isMesh) return;
+          const key = (child.name || '').replace(/^VH_M_/, '');
+          let sid = null, col = 0, emi = 0.35, emiHex;
+          if (/coronary_artery|descending_artery|marginal|diagonal/.test(key)) { sid = 'coronaries'; col = 0xff3030; emi = 0.55; emiHex = 0xff1a1a; } // bright scarlet: cardiac family, high contrast on darker myocardium
+          else if (/cardiac_vein|coronary_sinus|vein_of_left/.test(key)) { sid = 'coronaries'; col = 0x9d174d; emi = 0.30; } // cardiac-family wine (not the indigo 'Venous' key)
+          else if (/pulmonary_trunk|pulmonary_artery/.test(key)) { sid = 'pulmonary_trunk'; col = 0xe11d48; emi = 0.22; }
+          else if (/pulmonary_vein/.test(key)) { sid = 'heart_chambers'; col = 0xf87171; emi = 0.22; }
+          if (!sid) { hide.push(child); return; }
+          child.material = makeTissueMat(col, { emissive: emiHex !== undefined ? emiHex : col, emissiveIntensity: emi, roughness: 0.24, bumpScale: 0.004, opacity: 1.0 });
+          child.renderOrder = 1;
+          registerMesh(child, sid, 'cardiac');
+          child.userData.label = vhLabel(child.name || '');
+        });
+        hide.forEach(m => { m.visible = false; });
+        placeVH(obj, true);
+        realCardiacVascGroup.add(obj);
+        fallbackGreatVesselGroup.visible = false;
         loadedRealCount++;
         updateCtBadge();
         applyVisualMaterials();
@@ -1614,7 +1759,7 @@
         const obj = gltf.scene;
         const lungGlass = trackedGlassMat(0x94a3b8, 2.4, 0.24);
         obj.traverse(child => { if (child.isMesh) child.material = lungGlass; });
-        normalizeAndPlaceGLB(obj, 3.25, new THREE.Vector3(0.0, 3.72, -0.05));
+        placeVH(obj);
         realLungsGroup.add(obj);
         fallbackLungsGroup.visible = false;
         loadedRealCount++;
@@ -1647,13 +1792,14 @@
     // 4. ISHIMARU ZONE 0–11 3D-PROJECTED FLOATING LABELS
     // =========================================================================
     const ZONE_MARKERS = [
-      { code: 'Z0A–B Root', pos: new THREE.Vector3(-1.25, 4.02, 0.45), id: 'aorta_z0ab', cls: 'bg-red-600/90 text-white border border-red-300/60' },
-      { code: 'Z0C Distal Asc', pos: new THREE.Vector3(-1.38, 4.86, 0.28), id: 'aorta_z0c', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
-      { code: 'Z1–2 Arch', pos: new THREE.Vector3(1.22, 5.34, -0.10), id: 'aorta_z1_2', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
-      { code: 'Z3–4 DTA', pos: new THREE.Vector3(1.32, 3.35, -0.38), id: 'aorta_z3_4', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
-      { code: 'Z5–8 TAAA', pos: new THREE.Vector3(1.22, 1.22, -0.28), id: 'aorta_z5_8', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
-      { code: 'Z9 Infrarenal', pos: new THREE.Vector3(1.22, -0.35, -0.16), id: 'aorta_z9', cls: 'bg-sky-500/90 text-slate-950 border border-sky-200' },
-      { code: 'Z10–11 Iliac', pos: new THREE.Vector3(-1.22, -1.58, 0.04), id: 'iliac_z10_11', cls: 'bg-sky-500/90 text-slate-950 border border-sky-200' }
+      { code: 'Z0A–B Root', pos: M(-0.080, 0.505, 0.045), id: 'aorta_z0ab', cls: 'bg-red-600/90 text-white border border-red-300/60' },
+      { code: 'Z0C Distal Asc', pos: M(-0.085, 0.540, 0.040), id: 'aorta_z0c', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z1–2 Arch', pos: M(0.070, 0.585, 0.010), id: 'aorta_z1_2', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z3–4 DTA', pos: M(0.080, 0.495, -0.035), id: 'aorta_z3_4', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z5–8 TAAA', pos: M(0.080, 0.375, -0.015), id: 'aorta_z5_8', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' },
+      { code: 'Z9 Infrarenal', pos: M(0.080, 0.245, 0.025), id: 'aorta_z9', cls: 'bg-sky-500/90 text-slate-950 border border-sky-200' },
+      { code: 'Z10–11 Iliac', pos: M(-0.105, 0.115, 0.040), id: 'iliac_z10_11', cls: 'bg-sky-500/90 text-slate-950 border border-sky-200' },
+      { code: 'CFA Access (shared)', pos: M(0.140, 0.020, 0.070), id: 'femoral_access', cls: 'bg-amber-500/90 text-slate-950 border border-amber-200' }
     ];
 
     const zoneLabelEls = ZONE_MARKERS.map(zm => {
@@ -1670,12 +1816,13 @@
     // 5. CAMERA CONTROLLER, RAYCASTING & INTERACTIVE STATE
     // =========================================================================
     const CAMERA_PRESETS = {
-      full:    { target: new THREE.Vector3(0, -0.15, 0),    theta: 0.22, phi: 1.46, radius: 24.8 },
-      heart:   { target: new THREE.Vector3(0.22, 3.55, 0.25), theta: 0.28, phi: 1.42, radius: 4.8 },
-      arch:    { target: new THREE.Vector3(0.18, 4.35, -0.1), theta: 0.65, phi: 1.38, radius: 6.0 },
-      taaa:    { target: new THREE.Vector3(0.05, 0.75, -0.1), theta: 0.40, phi: 1.48, radius: 7.2 },
-      carotid: { target: new THREE.Vector3(0.0, 5.85, 0.0),  theta: 0.20, phi: 1.45, radius: 7.4 },
-      limbs:   { target: new THREE.Vector3(0.0, -3.4, 0.0),  theta: 0.18, phi: 1.46, radius: 10.5 }
+      full:     { target: new THREE.Vector3(0, -0.15, 0), theta: 0.22, phi: 1.46, radius: 24.8 },
+      heart:    { target: M(0.012, 0.495, 0.025), theta: 0.30, phi: 1.40, radius: 4.6 },
+      coronary: { target: M(0.019, 0.476, 0.040), theta: 0.12, phi: 1.36, radius: 2.9 },
+      arch:     { target: M(0.008, 0.545, 0.000), theta: 0.70, phi: 1.36, radius: 5.4 },
+      taaa:     { target: M(0.012, 0.340, -0.005), theta: 0.40, phi: 1.48, radius: 6.6 },
+      carotid:  { target: M(0.000, 0.650, 0.010), theta: 0.22, phi: 1.45, radius: 5.6 },
+      limbs:    { target: M(0.000, -0.380, 0.000), theta: 0.18, phi: 1.46, radius: 12.5 }
     };
 
     const camState = {
@@ -1785,8 +1932,10 @@
       raycaster.setFromCamera(pointerNDC, camera);
       const visibleTargets = interactiveMeshes.filter(m => isEffectivelyVisible(m));
       const hits = raycaster.intersectObjects(visibleTargets, false);
-      return hits.length > 0 ? hits[0].object.userData.structureId : null;
+      lastHitObject = hits.length > 0 ? hits[0].object : null;
+      return lastHitObject ? lastHitObject.userData.structureId : null;
     }
+    let lastHitObject = null;
 
     function hideTooltip() {
       tooltip.classList.add('hidden');
@@ -1803,8 +1952,9 @@
         tooltip.style.top = Math.min(window.innerHeight - 90, e.clientY + 14) + 'px';
         const dotColor = d.specialty === 'cardiac' ? 'bg-red-500' : d.specialty === 'overlap' ? 'bg-amber-400' : d.specialty === 'venous' ? 'bg-indigo-400' : 'bg-sky-400';
         ttDot.className = `w-2.5 h-2.5 rounded-full shrink-0 ${dotColor}`;
-        ttTitle.textContent = d.name;
-        ttSub.textContent = d.badge;
+        const segLabel = lastHitObject && lastHitObject.userData.label;
+        ttTitle.textContent = segLabel || d.name;
+        ttSub.textContent = segLabel ? d.name + ' · ' + d.badge : d.badge;
         if (appState.hoveredId !== hitId) { appState.hoveredId = hitId; applyVisualMaterials(); }
       } else {
         canvas.style.cursor = 'grab';
@@ -2246,13 +2396,13 @@
         ctRingMesh.position.y = y;
         ctRingMesh.visible = (y < 8.75);
         let label = 'Full Body';
-        if (y < 8.75 && y >= 5.5) label = 'Neck / Carotid';
-        else if (y < 5.5 && y >= 4.2) label = 'Aortic Arch (T4)';
-        else if (y < 4.2 && y >= 2.2) label = 'Heart / DTA';
-        else if (y < 2.2 && y >= 0.8) label = 'T12 Diaphragm';
-        else if (y < 0.8 && y >= -0.8) label = 'Renal / Zone 9';
-        else if (y < -0.8 && y >= -2.8) label = 'Iliac / CFA';
-        else if (y < -2.8) label = 'Lower Limbs';
+        if (y < 8.75 && y >= 5.75) label = 'Neck / Carotid';
+        else if (y < 5.75 && y >= 5.10) label = 'Aortic Arch (T4)';
+        else if (y < 5.10 && y >= 3.90) label = 'Heart / DTA';
+        else if (y < 3.90 && y >= 3.00) label = 'T12 Diaphragm / Visceral';
+        else if (y < 3.00 && y >= 1.75) label = 'Renal / Zone 9';
+        else if (y < 1.75 && y >= -0.60) label = 'Iliac / CFA';
+        else if (y < -0.60) label = 'Lower Limbs';
         ctReadout.textContent = label;
       });
     }
@@ -2453,6 +2603,10 @@
     applyVisualMaterials();
     renderPanel();
     animate();
+    if (/[?&]debug\b/.test(location.search)) {
+      window.__cv = { THREE, scene, camera, camState, flyToPreset, rootGroup, realBodyGroup, fallbackBodyGroup, interactiveMeshes, structureMeshes, flowTracks, VH_SCALE,
+        get loaded() { return loadedRealCount; }, total: REAL_TOTAL };
+    }
   })();
   </script>
 </body>

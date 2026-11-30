@@ -1,0 +1,11 @@
+{
+  "name": "cardiovasc-3d-tools",
+  "private": true,
+  "description": "Anatomy extraction + render/containment test harness for index.html",
+  "scripts": {
+    "css": "tailwindcss -c tw.config.js -i in.css -o tw.css",
+    "test:containment": "node harness.js ../index.html ../docs/img/check --metric --shots=full --wait=12000",
+    "test:offline": "node harness.js ../index.html ../docs/img/check-offline --offline --metric --shots=full --wait=6000"
+  },
+  "dependencies": { "three": "0.128.0", "@gltf-transform/core": "^3", "tailwindcss": "3.4.17", "playwright": "*" }
+}
