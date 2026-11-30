@@ -38,7 +38,10 @@ Every interactive mesh was enumerated in the browser and its colour checked agai
 * **The yellow segments just below the "Z10–11 Iliac" label** are the **common femoral arteries** (`femoral_access`), not the iliacs. The data model deliberately classes CFA large-bore access (TAVR, VA-ECMO, Impella) as a shared overlap zone. Percutaneous access is done by cardiac/IC/intensivists, and open cutdown or bailout is usually done by vascular surgery. The iliacs (Zones 10–11) are correctly cyan, i.e. vascular-only. The confusion came from two things, both now fixed:
   1. the amber segment had no label: there is now an amber **"CFA Access (shared)"** marker;
   2. its record said "Zone 11 / CFA", which overlapped with the iliac record's "Zone 11, Vascular only": it now reads **"CFA (distal to Zone 11)"**.
-  * *Open question for the content owner:* the record's title says "CFA/SFA", but only the CFA is drawn amber. In many centres the CFA is still considered vascular territory. If your institution sees it that way, set `femoral_access.specialty` to `'vascular'`.
+  * **Decision, based on the literature: keep it shared (amber), and extend it to the proximal SFA.** No guideline assigns large-bore femoral access to a single specialty.
+    * TAVR literature describes access by the heart team, with endovascular experts or vascular surgeons "firmly involved" in planning and complication management ([Vascular Complications in TAVR, 2021](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8584339/); [interdisciplinary structural heart programme, 2025](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11963681/)).
+    * The app's cited SFCTCV 2025 survey found femoral TAVR bailout split almost evenly between vascular and cardiac surgeons.
+    * ELSO guidance places the VA-ECMO distal perfusion cannula in the **proximal superficial femoral artery** ([ELSO ultrasound guidance for VA-ECMO](https://elso.org/Portals/0/Files/elso_Ultrasoundguidance_vaecmo_guidelines_May2015.pdf)). The proximal SFA is therefore now drawn amber too, matching the record's own "CFA/SFA" title. The distal SFA, popliteal and run-off stay vascular-only (cyan).
 
 ## 3. SWOT
 

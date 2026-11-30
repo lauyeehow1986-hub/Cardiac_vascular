@@ -566,7 +566,7 @@
         name: 'Iliofemoral Large-Bore Access Zone (CFA/SFA)',
         specialty: 'overlap',
         badge: 'Overlap — TAVR, VA-ECMO & MCS Access/Bailout',
-        ishimaru: 'CFA (distal to Zone 11)',
+        ishimaru: 'CFA + proximal SFA (distal to Zone 11)',
         camera: 'limbs',
         summary: 'Common femoral and proximal superficial femoral arteries serving as the primary conduit for structural heart devices, VA-ECMO, Impella CP, and peripheral CPB.',
         owner: 'Percutaneous access is shared (Cardiac / IC / Intensivists); open cutdowns, distal perfusion conduits, and limb-ischemia bailout are led by Vascular Surgery (or Cardiac in postcardiotomy units).',
@@ -583,7 +583,9 @@
         },
         sources: [
           { label: 'VA-ECMO Vascular Complications Review (2024)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11396245/' },
-          { label: 'SFCTCV Nationwide TAVR Survey (2025)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11938354/' }
+          { label: 'SFCTCV Nationwide TAVR Survey (2025)', url: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC11938354/' },
+          { label: 'Vascular Complications in TAVR — Heart Team & Vascular Involvement (2021)', url: 'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8584339/' },
+          { label: 'ELSO Ultrasound Guidance for VA-ECMO — DPC in proximal SFA', url: 'https://elso.org/Portals/0/Files/elso_Ultrasoundguidance_vaecmo_guidelines_May2015.pdf' }
         ]
       },
       carotid_arteries: {
@@ -1228,8 +1230,9 @@
     // Patient-left iliofemoral axis (mirrored for the right; origin stays at the true bifurcation)
     const L_CIA = [BIFURCATION, [0.030, 0.165, 0.027], [0.045, 0.135, 0.026]];
     const L_EIA = [[0.045, 0.135, 0.026], [0.056, 0.105, 0.034], [0.066, 0.075, 0.045], [0.075, 0.050, 0.055]];
-    const L_CFA = [[0.075, 0.050, 0.055], [0.081, 0.025, 0.061], [0.085, -0.005, 0.062]];
-    const L_SFA = [[0.085, -0.005, 0.062], [0.094, -0.060, 0.055], [0.103, -0.150, 0.038], [0.112, -0.250, 0.018], [0.122, -0.340, -0.010], [0.135, -0.400, -0.040]];
+    // CFA + proximal SFA = shared large-bore access zone (ELSO: distal perfusion cannula sits in the proximal SFA)
+    const L_CFA = [[0.075, 0.050, 0.055], [0.081, 0.025, 0.061], [0.085, -0.005, 0.062], [0.090, -0.035, 0.059], [0.094, -0.060, 0.055]];
+    const L_SFA = [[0.094, -0.060, 0.055], [0.098, -0.100, 0.048], [0.103, -0.150, 0.038], [0.112, -0.250, 0.018], [0.122, -0.340, -0.010], [0.135, -0.400, -0.040]];
     const L_POP = [[0.135, -0.400, -0.040], [0.148, -0.450, -0.070], [0.155, -0.520, -0.085]];
     const L_ATA = [[0.155, -0.520, -0.085], [0.165, -0.560, -0.065], [0.178, -0.650, -0.068], [0.192, -0.750, -0.068], [0.200, -0.830, -0.055], [0.212, -0.880, 0.000], [0.214, -0.888, 0.020]];
     const L_PTA = [[0.155, -0.520, -0.085], [0.162, -0.600, -0.100], [0.180, -0.700, -0.108], [0.190, -0.800, -0.100], [0.195, -0.860, -0.080], [0.205, -0.895, -0.040]];
