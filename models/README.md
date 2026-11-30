@@ -25,7 +25,7 @@ Produced by [`tools/compress.mjs`](../tools/compress.mjs), which uses glTF-Trans
 * mesh simplification with locked borders (ratio and error per file as in the command lines below);
 * `EXT_meshopt_compression` with its internal quantization.
 
-Node and mesh **names and the VH_M coordinate frame are unchanged**, because `index.html` relies on both. No geometry was added.
+Node and mesh **names and each body's coordinate frame (VH_M or VH_F) are unchanged**, because `js/app.js` relies on both. No geometry was added.
 
 ```bash
 node tools/compress.mjs VH_M_Skin.glb models/VH_M_Skin.glb 0.35 0.0008
@@ -38,6 +38,6 @@ node tools/compress.mjs VH_F_Lung.glb models/VH_F_Lung.glb 0.2 0.001
 node tools/compress.mjs VH_F_Blood_Vasculature_Heart.glb models/VH_F_Blood_Vasculature_Heart.glb 0.6 0.0003
 ```
 
-`index.html` loads these first (decoded with three.js's `meshopt_decoder.js`). If a file is missing, or the decoder can't load, it falls back to the original HRA file at the pinned commit. If that also fails, it uses the procedural offline model.
+`js/app.js` loads these first (decoded with three.js's meshopt decoder). If a file is missing, or the decoder can't load, it falls back to the original HRA file at the pinned commit. If that also fails, it uses the procedural offline model.
 
 Attribution: *HuBMAP Consortium, Human Reference Atlas 3D Reference Objects (Visible Human Male and Female), CC BY 4.0; simplified and compressed for web delivery.*
