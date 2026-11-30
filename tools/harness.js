@@ -40,6 +40,11 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
   } else await page.waitForTimeout(+(opt('wait') || '--wait=9000').split('=')[1]);
   const shots = (opt('shots') || '--shots=full').replace('--shots=', '').split(',');
   for (const s of shots) {
+    if (s.startsWith('click=')) { // click a UI control (CSS selector), e.g. click=[data-dom="left"]
+      await page.click(s.slice(6)); await page.waitForTimeout(800);
+      await page.evaluate(() => { const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); });
+      await page.waitForTimeout(1200); await page.screenshot({ path: `${outPrefix}-${s.replace(/[^a-z0-9]+/gi, '_')}.png` }); continue;
+    }
     if (s.startsWith('path=')) { await page.evaluate(k => document.querySelector(`.path-btn[data-path="${k.split('+')[0]}"]`).click(), s.slice(5)); await page.waitForTimeout(800);
       const cam = s.split('+')[1]; if (cam) await page.evaluate(k => { document.querySelector(`.cam-btn[data-cam="${k}"]`).click(); const c = window.__cv.camState; c.theta = c.goalTheta; c.phi = c.goalPhi; c.radius = c.goalRadius; c.target.copy(c.goalTarget); }, cam); await page.waitForTimeout(1500); }
     else if (s !== 'page') {

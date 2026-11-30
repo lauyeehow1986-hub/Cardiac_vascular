@@ -86,15 +86,24 @@ Every interactive mesh was enumerated in the browser and its colour checked agai
 | Priority | Item | Effort |
 |---|---|---|
 | P0 | Done: co-register all anatomy in the VH_M frame; restore coronaries; containment test | ✔ |
-| P1 | Self-host GLBs with meshopt compression and a loading progress bar; service-worker cache | S |
-| P1 | Add `tools/harness.js --metric` to CI (fail if any vessel point is outside the body) | S |
-| P1 | Coronary dominance toggle + AHA segment labels + CABG/PCI overlays | M |
+| P1 | Done: self-hosted GLBs in `models/` with meshopt compression (19.2 → 2.0 MB), fallback to the HRA originals, loading progress bar | ✔ |
+| P1 | Done: CI anatomy check (`.github/workflows/anatomy-check.yml`): containment online and offline, coronary picking, page errors | ✔ |
+| P1 | Done: coronary dominance toggle (right / co / left), SCCT segment labels, CABG ×3 and PCI overlays | ✔ |
 | P2 | Replace procedural iliac/limb tubes with TotalSegmentator- or VMR-derived lumen meshes | M |
 | P2 | Upgrade to three.js ES modules + OrbitControls + three-mesh-bvh; replace the Tailwind Play CDN with built CSS | M |
 | P2 | Female model (VH_F) toggle; abdominal HRA vasculature layer | S |
 | P3 | Split `index.html` into modules (data / scene / UI); keyboard navigation + ARIA | M |
+| P3 | Visible clinical disclaimer and "content last reviewed" date | S |
 
-## 5. Reproducing the measurements
+## 5. Coronary toolkit notes
+* **Branch centrelines.** These come from the real HRA meshes (`tools/coronary-paths.mjs`). Points are ordered by distance along the mesh surface from each branch's parent vessel, which keeps curved branches such as the C-shaped RCA in order.
+* **LCx identification.** The HRA mesh named `diagonal_branch_of_left_anterior_descending_artery` runs in the left AV groove beside the coronary sinus and great cardiac vein, and it gives off the obtuse marginal. That is the course of the **left circumflex**, so the app labels it as the LCx and keeps the HRA name in the tooltip. A clinician should confirm this.
+* **Dominance.** The HRA heart is right-dominant (the PDA arises from the RCA). Co-dominant and left-dominant patterns are shown by adding an LCx continuation along the left AV groove to the crux. In left dominance, the RCA is ghosted and a short non-dominant RCA is drawn instead. Prevalence quoted is about 70–80% right, 7–20% co-dominant and 5–10% left.
+* **Segments.** Numbering follows SCCT 2014 (modified AHA): 1–4 and 16 for the RCA, 5 LM, 6–10 LAD, 11–15 and 18 LCx. Labels change with dominance.
+* **CABG ×3.** In-situ LIMA to the mid LAD (arterial conduit, rose); aorto-coronary saphenous vein grafts to OM1 and to the PDA (vein conduits, drawn in the venous indigo).
+* **PCI.** Drug-eluting stent across the proximal–mid LAD (segments 6–7), with the culprit lesion marked.
+
+## 6. Reproducing the measurements
 
 ```bash
 cd tools

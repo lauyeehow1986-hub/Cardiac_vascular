@@ -189,6 +189,21 @@
             <button type="button" data-path="taaa_bevar" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">TAAA F-BEVAR</button>
             <button type="button" data-path="aaa" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-sky-300 hover:bg-sky-500/20 border border-sky-500/25 transition">AAA + EVAR</button>
             <button type="button" data-path="ecmo_access" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-amber-300 hover:bg-amber-500/20 border border-amber-500/25 transition">VA-ECMO / DPC</button>
+            <button type="button" data-path="cabg" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">CABG ×3</button>
+            <button type="button" data-path="pci" class="path-btn px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">PCI · LAD Stent</button>
+          </div>
+        </div>
+
+        <!-- CORONARY DOMINANCE & SCCT SEGMENTS -->
+        <div class="pt-2 border-t border-slate-700/60">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Coronary Dominance</span>
+            <button type="button" id="tog-segments" class="text-[10px] font-semibold text-slate-400 hover:text-rose-200 transition" aria-pressed="false">Segments: OFF</button>
+          </div>
+          <div class="grid grid-cols-3 gap-1" role="group" aria-label="Coronary dominance">
+            <button type="button" data-dom="right" class="dom-btn px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-slate-700 text-white border border-red-500/25 transition">Right</button>
+            <button type="button" data-dom="co" class="dom-btn px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">Co-dom</button>
+            <button type="button" data-dom="left" class="dom-btn px-1.5 py-1 rounded-lg text-[10px] font-semibold bg-slate-900/80 text-red-300 hover:bg-red-500/20 border border-red-500/25 transition">Left</button>
           </div>
         </div>
 
@@ -346,7 +361,7 @@
         specialty: 'cardiac',
         badge: 'Cardiac Surgery Only',
         ishimaru: null,
-        camera: 'heart',
+        camera: 'coronary',
         summary: 'Left main, left anterior descending (LAD), left circumflex (LCx), and right coronary artery (RCA) supplying the myocardium.',
         owner: 'Surgical revascularization is exclusively Cardiac Surgery (percutaneous stenting/PCI is Interventional Cardiology). Vascular surgery explicitly excludes vessels intrinsic to the heart.',
         procedures: [
@@ -1610,6 +1625,171 @@
       pathologyGroups.ecmo_access = gEcmo;
     }
 
+    // =========================================================================
+    // 3c. CORONARY TOOLKIT — dominance, SCCT segment labels, CABG & PCI overlays
+    // -------------------------------------------------------------------------
+    // Ordered (ostium -> distal) centrelines of the real HRA coronary meshes, extracted by
+    // mesh-geodesic distance from each branch's parent (tools/coronary-paths.mjs). VH_M metres.
+    // NB: the HRA mesh named "diagonal_branch_of_left_anterior_descending_artery" runs in the left
+    // AV groove beside the coronary sinus and gives off the obtuse marginal — i.e. the course of
+    // the left circumflex — so it is presented as the LCx (original name kept in the tooltip).
+    // =========================================================================
+    const CORONARY_PATHS = {
+      LM:  [[0.0134, 0.5073, 0.0259], [0.0143, 0.5069, 0.0235], [0.0191, 0.5064, 0.0229], [0.0242, 0.5041, 0.0228]],
+      LAD: [[0.0309, 0.5036, 0.0259], [0.0387, 0.4994, 0.0367], [0.0408, 0.4931, 0.0515], [0.0428, 0.4841, 0.0633], [0.0443, 0.4728, 0.0735], [0.0476, 0.4606, 0.0812], [0.0526, 0.4466, 0.0859], [0.0581, 0.4327, 0.0844]],
+      D1:  [[0.0423, 0.4993, 0.0341], [0.0470, 0.4971, 0.0390], [0.0499, 0.4947, 0.0452], [0.0531, 0.4919, 0.0507], [0.0553, 0.4904, 0.0536]],
+      LCX: [[0.0240, 0.5010, 0.0215], [0.0293, 0.4965, 0.0190], [0.0359, 0.4941, 0.0164], [0.0400, 0.4907, 0.0122], [0.0417, 0.4856, 0.0071], [0.0407, 0.4800, 0.0031], [0.0395, 0.4745, -0.0011], [0.0367, 0.4682, -0.0041]],
+      OM:  [[0.0436, 0.4864, 0.0078], [0.0510, 0.4874, 0.0107], [0.0561, 0.4863, 0.0155], [0.0611, 0.4838, 0.0204], [0.0635, 0.4819, 0.0227]],
+      RCA: [[-0.0012, 0.4974, 0.0464], [-0.0135, 0.4858, 0.0601], [-0.0239, 0.4681, 0.0654], [-0.0257, 0.4474, 0.0639], [-0.0155, 0.4347, 0.0508], [0.0003, 0.4378, 0.0369], [0.0103, 0.4480, 0.0227], [0.0194, 0.4548, 0.0044]],
+      AM:  [[-0.0269, 0.4485, 0.0680], [-0.0217, 0.4443, 0.0706], [-0.0149, 0.4413, 0.0712], [-0.0080, 0.4377, 0.0708], [-0.0045, 0.4358, 0.0720]],
+      PDA: [[0.0120, 0.4408, 0.0320], [0.0240, 0.4323, 0.0432], [0.0313, 0.4304, 0.0488], [0.0385, 0.4289, 0.0545], [0.0455, 0.4275, 0.0604], [0.0521, 0.4258, 0.0667], [0.0581, 0.4255, 0.0747]],
+      // Left AV groove (coronary sinus) from the LCx end to the crux — used for left/co-dominant LCx continuation
+      AVG_LEFT: [[0.0367, 0.4682, -0.0041], [0.0331, 0.4674, -0.0035], [0.0242, 0.4596, -0.0019], [0.0130, 0.4570, 0.0062], [0.0047, 0.4525, 0.0142], [0.0060, 0.4440, 0.0240], [0.0110, 0.4410, 0.0310]]
+    };
+    // Arc-length interpolation along a centreline; optional outward push from the heart centre.
+    function pathAt(pts, t, outward = 0) {
+      const seg = []; let L = 0;
+      for (let i = 1; i < pts.length; i++) { const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1], pts[i][2] - pts[i - 1][2]); seg.push(l); L += l; }
+      let s = Math.max(0, Math.min(1, t)) * L, i = 0;
+      while (i < seg.length - 1 && s > seg[i]) { s -= seg[i]; i++; }
+      const f = seg[i] ? s / seg[i] : 0, a = pts[i], b = pts[i + 1] || a;
+      const p = [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+      if (outward) { const c = HEART_CENTER_M, d = [p[0] - c[0], p[1] - c[1], p[2] - c[2]], n = Math.hypot(...d) || 1; for (let k = 0; k < 3; k++) p[k] += d[k] / n * outward; }
+      return p;
+    }
+    const subPath = (pts, t0, t1, n = 8, outward = 0) => Array.from({ length: n }, (_, i) => pathAt(pts, t0 + (t1 - t0) * i / (n - 1), outward));
+
+    // SCCT 2014 (modified AHA) coronary segments. dom: which dominance patterns show the label.
+    const CORONARY_SEGMENTS = [
+      { num: 1, abbr: 'pRCA', name: 'Proximal RCA', path: 'RCA', t: 0.14, dom: 'right co left' },
+      { num: 2, abbr: 'mRCA', name: 'Mid RCA', path: 'RCA', t: 0.36, dom: 'right co left' },
+      { num: 3, abbr: 'dRCA', name: 'Distal RCA', path: 'RCA', t: 0.60, dom: 'right co' },
+      { num: 4, abbr: 'R-PDA', name: 'PDA from RCA', path: 'PDA', t: 0.50, dom: 'right co' },
+      { num: 16, abbr: 'R-PLB', name: 'Posterolateral branch from RCA', path: 'RCA', t: 0.92, dom: 'right' },
+      { num: 5, abbr: 'LM', name: 'Left main', path: 'LM', t: 0.50, dom: 'right co left' },
+      { num: 6, abbr: 'pLAD', name: 'Proximal LAD', path: 'LAD', t: 0.07, dom: 'right co left' },
+      { num: 7, abbr: 'mLAD', name: 'Mid LAD', path: 'LAD', t: 0.40, dom: 'right co left' },
+      { num: 8, abbr: 'dLAD', name: 'Distal LAD', path: 'LAD', t: 0.80, dom: 'right co left' },
+      { num: 9, abbr: 'D1', name: 'First diagonal', path: 'D1', t: 0.65, dom: 'right co left' },
+      { num: 11, abbr: 'pLCx', name: 'Proximal circumflex', path: 'LCX', t: 0.30, dom: 'right co left' },
+      { num: 12, abbr: 'OM1', name: 'First obtuse marginal', path: 'OM', t: 0.65, dom: 'right co left' },
+      { num: 13, abbr: 'dLCx', name: 'Mid/distal circumflex', path: 'LCX', t: 0.85, dom: 'right co left' },
+      { num: 15, abbr: 'L-PDA', name: 'PDA from LCx', path: 'PDA', t: 0.50, dom: 'left' },
+      { num: 18, abbr: 'L-PLB', name: 'Posterolateral branch from LCx', path: 'AVG_LEFT', t: 0.55, dom: 'co left' }
+    ];
+    const DOMINANCE_INFO = {
+      right: { label: 'Right dominant', pct: '≈70–80%', note: 'PDA and posterolateral branch arise from the RCA.' },
+      co:    { label: 'Co-dominant', pct: '≈7–20%', note: 'PDA from the RCA; the LCx also reaches the crux and gives the posterolateral branch.' },
+      left:  { label: 'Left dominant', pct: '≈5–10%', note: 'PDA arises from the LCx; the RCA is small and ends before the crux.' }
+    };
+
+    // Heart-local overlay group: children are authored in VH_M world metres (offset cancels the pivot),
+    // and they beat with the heart.
+    const coronaryOverlayGroup = new THREE.Group();
+    heartPulseGroup.add(coronaryOverlayGroup);
+    const dominanceParts = { lcxExt: null, rcaShort: null };
+    const VH_MESH = {}; // HRA mesh key -> THREE.Mesh (filled by the GLB loader)
+
+    function buildCoronaryOverlays() {
+      coronaryOverlayGroup.position.copy(M(...HEART_CENTER_M)).multiplyScalar(-1);
+      const tube = (pts, rM, mat, segs = 48, rad = 10) => new THREE.Mesh(new THREE.TubeGeometry(curveM(pts), segs, S(rM), rad, false), mat);
+      const ring = (p, toward, rM, mat) => { const m = new THREE.Mesh(new THREE.TorusGeometry(S(rM), S(rM * 0.28), 8, 20), mat); m.position.copy(M(...p)); m.lookAt(M(...toward)); return m; };
+
+      // Dominance variants (procedural, registered as coronaries so they pick/highlight like the real tree)
+      const lcxExt = addVesselM(subPath(CORONARY_PATHS.AVG_LEFT, 0, 1, 9, 0.0042), 0.0019, 0.0015, 0xff3030, 'coronaries', 'cardiac', coronaryOverlayGroup, { emissive: 0xff1a1a, emissiveIntensity: 0.55, opacity: 1.0 });
+      lcxExt.userData.label = 'LCx continuation to the crux (left/co-dominant pattern)';
+      lcxExt.visible = false;
+      const rcaShort = addVesselM(subPath(CORONARY_PATHS.RCA, 0, 0.47, 9, 0.0006), 0.0026, 0.0016, 0xff3030, 'coronaries', 'cardiac', coronaryOverlayGroup, { emissive: 0xff1a1a, emissiveIntensity: 0.55, opacity: 1.0 });
+      rcaShort.userData.label = 'Non-dominant RCA (ends at the acute margin)';
+      rcaShort.visible = false;
+      dominanceParts.lcxExt = lcxExt; dominanceParts.rcaShort = rcaShort;
+
+      // CABG ×3: in-situ LIMA -> mid LAD (arterial), aorto-coronary SVGs -> OM1 and -> PDA (venous conduits)
+      const gCabg = new THREE.Group();
+      const limaMat = new THREE.MeshStandardMaterial({ color: 0xfb7185, emissive: 0xe11d48, emissiveIntensity: 0.45, roughness: 0.35 });
+      const svgMat = new THREE.MeshStandardMaterial({ color: 0x6d6af0, emissive: 0x3730a3, emissiveIntensity: 0.35, roughness: 0.4 }); // vein conduit = venous indigo
+      const anaMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xffffff, emissiveIntensity: 0.35, metalness: 0.4, roughness: 0.3 });
+      const ladTarget = pathAt(CORONARY_PATHS.LAD, 0.45, 0.0035), ladNext = pathAt(CORONARY_PATHS.LAD, 0.50, 0.0035);
+      const lima = [[0.045, 0.611, 0.004], [0.044, 0.598, 0.030], [0.036, 0.572, 0.072], [0.032, 0.540, 0.088], [0.036, 0.510, 0.092], [0.042, 0.490, 0.090], ladTarget];
+      gCabg.add(tube(lima, 0.0021, limaMat, 64));
+      gCabg.add(ring(ladTarget, ladNext, 0.0030, anaMat));
+      const omTarget = pathAt(CORONARY_PATHS.OM, 0.70, 0.0035);
+      const svgOm = [[0.000, 0.530, 0.045], [0.010, 0.540, 0.055], [0.028, 0.538, 0.058], [0.048, 0.522, 0.052], [0.068, 0.506, 0.040], [0.072, 0.494, 0.028], omTarget];
+      gCabg.add(tube(svgOm, 0.0026, svgMat, 64));
+      gCabg.add(ring(svgOm[0], [0.0, 0.528, 0.030], 0.0034, anaMat));
+      gCabg.add(ring(omTarget, pathAt(CORONARY_PATHS.OM, 0.8, 0.0035), 0.0032, anaMat));
+      const pdaTarget = pathAt(CORONARY_PATHS.PDA, 0.40, 0.0040);
+      const svgPda = [[-0.010, 0.521, 0.046], [-0.022, 0.507, 0.064], [-0.033, 0.482, 0.073], [-0.036, 0.457, 0.074], [-0.029, 0.433, 0.069], [-0.012, 0.418, 0.060], [0.010, 0.418, 0.051], pdaTarget];
+      gCabg.add(tube(svgPda, 0.0026, svgMat, 72));
+      gCabg.add(ring(svgPda[0], [-0.008, 0.520, 0.030], 0.0034, anaMat));
+      gCabg.add(ring(pdaTarget, pathAt(CORONARY_PATHS.PDA, 0.5, 0.004), 0.0032, anaMat));
+      gCabg.visible = false;
+      coronaryOverlayGroup.add(gCabg);
+      pathologyGroups.cabg = gCabg;
+
+      // PCI: drug-eluting stent across the proximal–mid LAD (segments 6–7) with a culprit-lesion marker
+      const gPci = new THREE.Group();
+      const stentMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, emissive: 0x94a3b8, emissiveIntensity: 0.5, metalness: 0.9, roughness: 0.25, wireframe: true });
+      gPci.add(tube(subPath(CORONARY_PATHS.LAD, 0.05, 0.30, 10, 0.0004), 0.0032, stentMat, 40, 12));
+      const lesion = new THREE.Mesh(new THREE.SphereGeometry(S(0.0034), 16, 12), new THREE.MeshStandardMaterial({ color: 0xfde047, emissive: 0xf59e0b, emissiveIntensity: 0.6, transparent: true, opacity: 0.55 }));
+      lesion.position.copy(M(...pathAt(CORONARY_PATHS.LAD, 0.17, 0.0004)));
+      gPci.add(lesion);
+      gPci.visible = false;
+      coronaryOverlayGroup.add(gPci);
+      pathologyGroups.pci = gPci;
+    }
+
+    function setDominance(mode, silent = false) {
+      if (!DOMINANCE_INFO[mode]) return;
+      appState.dominance = mode;
+      if (dominanceParts.lcxExt) dominanceParts.lcxExt.visible = (mode !== 'right');
+      if (dominanceParts.rcaShort) dominanceParts.rcaShort.visible = (mode === 'left') && !!VH_MESH.right_coronary_artery;
+      const rca = VH_MESH.right_coronary_artery, pda = VH_MESH.right_posterior_descending_artery;
+      if (rca) {
+        rca.userData.ghost = (mode === 'left');
+        rca.userData.label = mode === 'left' ? 'RCA course in right-dominant hearts (ghosted)' : 'Right coronary artery (RCA)';
+      }
+      if (pda) pda.userData.label = mode === 'left' ? 'Posterior descending artery (L-PDA, from LCx) — seg 15' : 'Posterior descending artery (R-PDA, from RCA) — seg 4';
+      document.querySelectorAll('.dom-btn').forEach(b => {
+        const on = b.dataset.dom === mode;
+        b.classList.toggle('bg-slate-700', on); b.classList.toggle('text-white', on);
+      });
+      coroSegEls.forEach(s => { s.domOk = s.dom.split(' ').includes(mode); });
+      applyVisualMaterials();
+      if (!silent) { const d = DOMINANCE_INFO[mode]; showToast(`${d.label} (${d.pct} of people): ${d.note}`); }
+    }
+
+    // Floating segment chips (projected each frame like the Ishimaru zone labels)
+    const coroLayer = document.createElement('div');
+    coroLayer.className = 'absolute inset-0 pointer-events-none overflow-hidden';
+    coroLayer.style.display = 'none';
+    document.getElementById('canvas-wrap').appendChild(coroLayer);
+    const coroSegEls = CORONARY_SEGMENTS.map(sg => {
+      const el = document.createElement('div');
+      el.className = 'coro-seg absolute -translate-x-1/2 -translate-y-1/2 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold bg-slate-950/85 text-rose-200 border border-rose-400/60 shadow';
+      el.innerHTML = `<span class="text-white">${sg.num}</span> ${sg.abbr}`;
+      el.title = `Segment ${sg.num}: ${sg.name}`;
+      coroLayer.appendChild(el);
+      const p = pathAt(CORONARY_PATHS[sg.path], sg.t, 0.006);
+      const out = new THREE.Vector3(p[0] - HEART_CENTER_M[0], p[1] - HEART_CENTER_M[1], p[2] - HEART_CENTER_M[2]).normalize();
+      return { ...sg, el, pos: M(...p), out, domOk: sg.dom.split(' ').includes('right') };
+    });
+    const coroTmp = new THREE.Vector3(), coroView = new THREE.Vector3();
+    function updateCoronaryLabels() {
+      if (!appState.showSegments) return;
+      const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
+      coroSegEls.forEach(s => {
+        if (!s.domOk) { s.el.style.display = 'none'; return; }
+        coroTmp.copy(s.pos).project(camera);
+        if (coroTmp.z > 1 || Math.abs(coroTmp.x) > 1.1 || Math.abs(coroTmp.y) > 1.1) { s.el.style.display = 'none'; return; }
+        s.el.style.display = 'block';
+        s.el.style.left = (coroTmp.x * 0.5 + 0.5) * w + 'px';
+        s.el.style.top = (-coroTmp.y * 0.5 + 0.5) * h + 'px';
+        coroView.copy(camera.position).sub(s.pos).normalize();
+        s.el.style.opacity = coroView.dot(s.out) > -0.05 ? '1' : '0.35'; // dim segments on the far side of the heart
+      });
+    }
+
     buildFallbackBody();
     buildSkeletonAndOrgans();
     buildCardiacAnatomy();
@@ -1618,6 +1798,7 @@
     buildVenousAnatomy();
     buildHemodynamicFlow();
     buildSurgicalOverlays();
+    buildCoronaryOverlays();
 
     // ---- LOAD REAL NIH HuBMAP VISIBLE HUMAN CT-DERIVED .GLB MESHES ----
     // All four share the VH_M reference frame and are placed with the SAME transform
@@ -1685,7 +1866,7 @@
       left_coronary_artery: 'Left main coronary artery (LMCA)',
       left_anterior_descending_artery: 'Left anterior descending artery (LAD)',
       diagonal_branch_of_anterior_descending_branch_of_left_coronary_artery: 'Diagonal branch of the LAD (D1)',
-      diagonal_branch_of_left_anterior_descending_artery: 'Diagonal branch of the LAD (HRA label)',
+      diagonal_branch_of_left_anterior_descending_artery: 'Left circumflex artery (LCx) — HRA name: "diagonal branch of LAD"',
       left_marginal_branch: 'Obtuse (left) marginal branch (OM)',
       right_coronary_artery: 'Right coronary artery (RCA)',
       right_marginal_artery: 'Acute (right) marginal artery (AM)',
@@ -1805,11 +1986,13 @@
           child.renderOrder = 1;
           registerMesh(child, sid, 'cardiac');
           child.userData.label = vhLabel(child.name || '');
+          VH_MESH[key] = child;
         });
         hide.forEach(m => { m.visible = false; });
         placeVH(obj, true);
         realCardiacVascGroup.add(obj);
         fallbackGreatVesselGroup.visible = false;
+        setDominance(appState.dominance, true);
         loadedRealCount++;
         updateCtBadge();
         applyVisualMaterials();
@@ -1976,7 +2159,9 @@
       showFlow: true,
       showZones: true,
       heartbeat: true,
-      autoRotate: false
+      autoRotate: false,
+      dominance: 'right',
+      showSegments: false
     };
 
     function isEffectivelyVisible(obj) {
@@ -2050,6 +2235,8 @@
       else if (key === 'taaa_bevar') { selectStructure('aorta_z5_8', true); showToast('Crawford Extent II TAAA + Fenestrated F-BEVAR (Overlap)'); }
       else if (key === 'aaa') { selectStructure('aorta_z9', true); showToast('Infrarenal AAA + Bifurcated EVAR Endograft (Vascular)'); }
       else if (key === 'ecmo_access') { selectStructure('femoral_access', true); showToast('VA-ECMO Femoral Cannulas + Distal Perfusion Cannula (Overlap)'); }
+      else if (key === 'cabg') { selectStructure('coronaries', true); showToast('CABG ×3: in-situ LIMA→LAD (arterial) + aorto-coronary SVG→OM1 and SVG→PDA (vein grafts)'); }
+      else if (key === 'pci') { selectStructure('coronaries', true); showToast('PCI: drug-eluting stent across proximal–mid LAD (SCCT segments 6–7), culprit lesion marked'); }
     }
 
     function applyVisualMaterials() {
@@ -2086,6 +2273,7 @@
           mesh.material.opacity = baseOpacity;
           mesh.material.emissiveIntensity = (filter === 'overlap' && specialty === 'overlap') ? 0.52 : (isAngio ? 0.35 : baseEmissiveIntensity);
         }
+        if (mesh.userData.ghost) { mesh.material.opacity *= 0.18; mesh.material.emissiveIntensity *= 0.3; } // e.g. RCA in left dominance
       });
     }
 
@@ -2544,6 +2732,15 @@
     bindLayerToggle('tog-zones', 'showZones', 'Ishimaru Z0–11: ON', 'Ishimaru Z0–11: OFF', 'text-amber-300', on => { labelsLayer.style.display = on ? 'block' : 'none'; });
     bindLayerToggle('tog-pulse', 'heartbeat', 'Heartbeat: ON', 'Heartbeat: OFF', 'text-red-300');
     bindLayerToggle('tog-rotate', 'autoRotate', 'Auto-Rotate: ON', 'Auto-Rotate: OFF', 'text-emerald-300');
+    bindLayerToggle('tog-segments', 'showSegments', 'Segments: ON', 'Segments: OFF', 'text-rose-200', on => {
+      coroLayer.style.display = on ? 'block' : 'none';
+      document.getElementById('tog-segments').setAttribute('aria-pressed', String(on));
+      if (on) { flyToPreset('coronary'); showToast('SCCT coronary segments (1–18) on the real NIH coronary tree'); }
+    });
+    document.querySelectorAll('.dom-btn').forEach(b => b.addEventListener('click', () => {
+      setDominance(b.dataset.dom);
+      if (appState.selectedId !== 'coronaries') selectStructure('coronaries', true);
+    }));
 
     const btnPresent = document.getElementById('btn-present');
     const presExitBtn = document.getElementById('pres-exit-btn');
@@ -2642,6 +2839,7 @@
 
       renderer.render(scene, camera);
 
+      updateCoronaryLabels();
       if (appState.showZones) {
         const w = canvasWrap.clientWidth, h = canvasWrap.clientHeight;
         zoneLabelEls.forEach(z => {
