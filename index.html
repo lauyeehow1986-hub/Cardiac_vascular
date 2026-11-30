@@ -259,6 +259,24 @@
         </div>
       </div>
 
+      <!-- CLINICAL DISCLAIMER DIALOG (shown on first visit; reopen from the panel footer) -->
+      <dialog id="disclaimer-dialog" aria-labelledby="disclaimer-title" class="max-w-lg w-[92vw] rounded-2xl border border-slate-700 bg-slate-950 text-slate-200 p-0 shadow-2xl backdrop:bg-black/70">
+        <div class="p-5 space-y-3 text-[13px] leading-relaxed">
+          <h2 id="disclaimer-title" class="text-base font-bold text-white">Clinical disclaimer</h2>
+          <p><strong>CardioVasc 3D Pro is an educational visualisation.</strong> It is not a medical device, not clinical decision support, and no substitute for professional judgement, your institution's policies or current guidelines.</p>
+          <ul class="list-disc pl-5 space-y-1 text-slate-300">
+            <li><strong>Specialty ownership is a guide.</strong> Which specialty owns a territory, and who to call, varies by institution, country and local credentialing. The assignments shown reflect the cited sources as of the review date.</li>
+            <li><strong>Anatomy is a reference model.</strong> It is the NIH Visible Human reference body (HuBMAP HRA, CC BY 4.0), with some vessels drawn procedurally. It does not represent any patient. Size, course and branching, including coronary dominance, vary between people.</li>
+            <li><strong>Repairs and devices are schematic.</strong> Overlays such as CABG, PCI, TEVAR, EVAR and ECMO are illustrations, not planning or sizing tools.</li>
+            <li><strong>Guidelines change.</strong> Check the primary sources linked in each panel before relying on any statement.</li>
+          </ul>
+          <p class="text-slate-400 text-[12px]">Content last reviewed: <strong>30 November 2026</strong>.</p>
+          <form method="dialog" class="flex justify-end pt-1">
+            <button type="submit" id="disclaimer-ack" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold">I understand</button>
+          </form>
+        </div>
+      </dialog>
+
       <!-- TOAST NOTIFICATION -->
       <div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-semibold shadow-xl"></div>
     </section>
@@ -277,6 +295,13 @@
 
       <!-- TAB CONTENT AREA -->
       <div class="flex-1 overflow-y-auto custom-scroll p-4 space-y-4 select-text" id="panel-body"></div>
+
+      <!-- PERSISTENT CLINICAL DISCLAIMER -->
+      <footer class="shrink-0 border-t border-slate-800 bg-slate-950 px-4 py-2 text-[10px] leading-snug text-slate-400">
+        <strong class="text-slate-300">Educational use only — not medical advice.</strong>
+        Not a medical device or clinical decision support. Content last reviewed <time id="content-reviewed" datetime="2026-11-30">30 Nov 2026</time>.
+        <button type="button" id="btn-disclaimer" class="underline text-sky-400 hover:text-sky-300">Full disclaimer</button>
+      </footer>
     </aside>
   </main>
 
@@ -2856,6 +2881,17 @@
           }
         });
       }
+    }
+
+    // Clinical disclaimer: shown once per browser (remembered best-effort; storage may be unavailable)
+    const disclaimerDlg = document.getElementById('disclaimer-dialog');
+    const DISCLAIMER_KEY = 'cv3d-disclaimer-ack-2026-11-30';
+    let disclaimerSeen = false;
+    try { disclaimerSeen = localStorage.getItem(DISCLAIMER_KEY) === '1'; } catch (e) { /* storage blocked */ }
+    if (disclaimerDlg && typeof disclaimerDlg.showModal === 'function') {
+      disclaimerDlg.addEventListener('close', () => { try { localStorage.setItem(DISCLAIMER_KEY, '1'); } catch (e) { /* ignore */ } });
+      document.getElementById('btn-disclaimer').addEventListener('click', () => disclaimerDlg.showModal());
+      if (!disclaimerSeen && !/[?&](debug|nodisclaimer)\b/.test(location.search)) disclaimerDlg.showModal();
     }
 
     applyVisualMaterials();

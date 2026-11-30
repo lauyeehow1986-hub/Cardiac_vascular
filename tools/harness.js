@@ -33,7 +33,7 @@ const opt = k => flags.find(f => f.startsWith('--' + k));
     return route.continue();
   });
   const results = {};
-  await page.goto('http://app.local/index.html' + (opt('hook') ? '' : '?debug'));
+  await page.goto('http://app.local/index.html' + (opt('query') ? '?' + opt('query').slice(8) : (opt('hook') ? '' : '?debug')));
   if (opt('wait-models')) { // wait until every GLB has loaded (or fallen back), then let frames settle
     await page.waitForFunction(() => window.__cv && window.__cv.loaded >= window.__cv.total, null, { timeout: 120000 });
     await page.waitForTimeout(2000);
